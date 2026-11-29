@@ -318,6 +318,79 @@
         "fundingLinkReasons": []
       },
       "last_vetted_at": "2026-11-28T14:18:38.552Z"
+    },
+    {
+      "address": "7JLpK8NpJwdMZLGmZDeSGRNB2PquoBCnkW4dEC1ABx4N",
+      "label": "recent-passing-research-mint",
+      "source": "research-mint:3Tg6YnNrfPdFfsY14MaNsDMWLseAyrUDS3myJtbaJN6f",
+      "firstSeen": 1795961467,
+      "queued_at": "2026-11-29T14:14:34.992Z",
+      "status": "REJECTED",
+      "last_vetting": {
+        "pass": false,
+        "reasons": [
+          "median-buy-under-0.25-sol",
+          "profit-factor-under-1.8",
+          "non-positive-realized-pnl"
+        ],
+        "metrics": {
+          "closedTrades": 111,
+          "profitableTokens": 27,
+          "realizedWinRate30d": 45.04504504504504,
+          "realizedWinRate7d": 28.57142857142857,
+          "profitFactor30d": 0.7021398709516158,
+          "medianHoldMins": 66.40011736949285,
+          "medianBuySol": 0,
+          "largestTokenPnlShare": 0.16180343864990943,
+          "realizedPnlSol": -0.7010795100493608,
+          "realizedPnl7dSol": -0.0854763276436844,
+          "confidenceScore": 53,
+          "swaps30d": 499,
+          "swaps7d": 25
+        },
+        "fundingLinkReasons": []
+      },
+      "last_vetted_at": "2026-11-29T14:17:41.551Z"
+    },
+    {
+      "address": "DBYtkR43bpq77Mptxx4EvH8wjxyHbbr2EMeEFqpCMk9g",
+      "label": "recent-passing-research-mint",
+      "source": "research-mint:3Tg6YnNrfPdFfsY14MaNsDMWLseAyrUDS3myJtbaJN6f",
+      "firstSeen": 1795960495,
+      "queued_at": "2026-11-29T14:14:34.992Z",
+      "status": "REJECTED",
+      "last_vetting": {
+        "pass": false,
+        "reasons": [
+          "insufficient-swap-activity",
+          "inactive-7d",
+          "less-than-5-net-profitable-tokens",
+          "single-token-pnl-concentration",
+          "median-hold-under-10m",
+          "less-than-10-closed-trades",
+          "median-buy-under-0.25-sol",
+          "win-rate-under-45pct",
+          "profit-factor-under-1.8",
+          "non-positive-realized-pnl"
+        ],
+        "metrics": {
+          "closedTrades": 0,
+          "profitableTokens": 0,
+          "realizedWinRate30d": null,
+          "realizedWinRate7d": null,
+          "profitFactor30d": null,
+          "medianHoldMins": null,
+          "medianBuySol": null,
+          "largestTokenPnlShare": 1,
+          "realizedPnlSol": 0,
+          "realizedPnl7dSol": 0,
+          "confidenceScore": 0,
+          "swaps30d": 0,
+          "swaps7d": 0
+        },
+        "fundingLinkReasons": []
+      },
+      "last_vetted_at": "2026-11-29T14:18:07.486Z"
     }
   ]
 }
