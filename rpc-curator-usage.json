@@ -1,11 +1,11 @@
 {
-  "month": "2026-11",
-  "credits": 11660,
-  "requests": 11660,
-  "httpRequests": 2328,
+  "month": "2026-12",
+  "credits": 2494,
+  "requests": 2494,
+  "httpRequests": 431,
   "byMethod": {
-    "getSignaturesForAddress": 100,
-    "getTransaction": 11560
+    "getSignaturesForAddress": 14,
+    "getTransaction": 2480
   },
-  "rateLimitResponses": 287
+  "rateLimitResponses": 3
 }
