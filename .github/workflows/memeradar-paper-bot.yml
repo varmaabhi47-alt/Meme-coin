@@ -39,8 +39,22 @@ jobs:
       - name: Check bot, modules and Worker syntax
         run: npm run check
 
-      - name: Run v5 intelligence unit tests
-        run: node --test meme-radar-v5-*.test.mjs
+      - name: Run complete V6 test suite
+        run: npm test
+
+      - name: Validate required runtime secrets
+        env:
+          MEMERADAR_SYNC_SECRET: ${{ secrets.MEMERADAR_SYNC_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          for (const name of ['MEMERADAR_SYNC_SECRET','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID','SOLANA_RPC_URL']) {
+            if (!process.env[name]) throw new Error(name + ' is missing from GitHub Actions secrets.');
+          }
+          console.log('Required D1, Telegram and Solana RPC secrets are present (values hidden).');
+          NODE
 
       - name: Require authenticated D1 state before bot run
         env:
@@ -69,6 +83,8 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TEST: ${{ github.event_name == 'workflow_dispatch' }}
           MEMERADAR_SYNC_SECRET: ${{ secrets.MEMERADAR_SYNC_SECRET }}
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          LIVE_TRADING: 'false'
         run: node meme-radar-bot.mjs
 
       - name: Save portfolio and trade ledger
