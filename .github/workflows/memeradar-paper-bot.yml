@@ -47,13 +47,16 @@ jobs:
           MEMERADAR_SYNC_SECRET: ${{ secrets.MEMERADAR_SYNC_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          SOLANA_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
         run: |
           node --input-type=module <<'NODE'
           for (const name of ['MEMERADAR_SYNC_SECRET','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID','SOLANA_RPC_URL']) {
-            if (!process.env[name]) throw new Error(name + ' is missing from GitHub Actions secrets.');
+            if (!process.env[name]) throw new Error(name + ' is missing from GitHub Actions secrets. Check the matching repository secret.');
           }
-          console.log('Required D1, Telegram and Solana RPC secrets are present (values hidden).');
+          if (!/helius/i.test(process.env.SOLANA_RPC_URL)) {
+            throw new Error('HELIUS_RPC_URL must point to Helius; refusing to use a different or simulated RPC source.');
+          }
+          console.log('Required D1, Telegram and Helius RPC secrets are present (values hidden).');
           NODE
 
       - name: Require authenticated D1 state before bot run
@@ -82,7 +85,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TEST: ${{ github.event_name == 'workflow_dispatch' }}
           MEMERADAR_SYNC_SECRET: ${{ secrets.MEMERADAR_SYNC_SECRET }}
-          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          SOLANA_RPC_URL: ${{ secrets.HELIUS_RPC_URL }}
           LIVE_TRADING: 'false'
         run: node meme-radar-bot.mjs
 
