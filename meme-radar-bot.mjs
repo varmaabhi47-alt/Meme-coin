@@ -14,6 +14,7 @@
 
 import fs from 'node:fs/promises';
 import { PublicKey } from '@solana/web3.js';
+import { verifyRaydiumClmmPositionCustody, decodeRaydiumClmmPersonalPosition } from './scripts/lib/raydium-clmm-lock.mjs';
 import { scoreCandidate, calculatePaperBuy, calculatePaperSell, detectBasicMarketWarnings, calculateTopHolderConcentration, analyzeCreatorSignals, summarizeCrossTokenClusters, evaluateDiscoveryPrefilter, calculateJupiterQuoteExit, analyzeNarrativeFootprint, summarizePaperLearning, evaluateSolanaHardSecurityGates } from './meme-radar-v5-intelligence.mjs';
 import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, buildRaydiumCpmmPoolEvidence, buildRaydiumClmmPoolEvidence, buildRaydiumClmmLockEvidence, RAYDIUM_CLMM_PROGRAM_ID, buildRaydiumCpLockEvidence, buildRaydiumCpLockControlEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID, RAYDIUM_LP_LOCK_AUTHORITY_ID, evaluateSecurityEvidence } from './security-engine.mjs';
 import { evaluatePositionRisk, calculatePositionSize, checkCircuitBreakers, parseTelegramCommand, makeStateLock } from './meme-radar-v5-risk-engine.mjs';
@@ -393,8 +394,13 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             const token0Mint = new PublicKey(Buffer.from(poolAudit.token0MintBytesBase64, 'base64')).toBase58();
             const token1Mint = new PublicKey(Buffer.from(poolAudit.token1MintBytesBase64, 'base64')).toBase58();
             let lockAudit;
+            let lockAccounts = null;
+            const deriveLockedPositionPda = feeNftMint => PublicKey.findProgramAddressSync(
+              [Buffer.from('locked_position', 'utf8'), new PublicKey(feeNftMint).toBuffer()],
+              new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
+            )[0].toBase58();
             try {
-              const lockAccounts = await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
+              lockAccounts = await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
                 encoding: 'base64', commitment: 'confirmed', withContext: true,
                 filters: [
                   { dataSize: 241 },
@@ -403,20 +409,108 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
               }], { cache: false, credits: 10 });
               lockAudit = buildRaydiumClmmLockEvidence({
                 programAccounts: lockAccounts, poolAddress: pairAddress,
-                deriveLockedPositionPda: feeNftMint => PublicKey.findProgramAddressSync(
-                  [Buffer.from('locked_position', 'utf8'), new PublicKey(feeNftMint).toBuffer()],
-                  new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
-                )[0].toBase58(),
-                observedAt: new Date().toISOString()
+                deriveLockedPositionPda, observedAt: new Date().toISOString()
               });
             } catch (lockError) {
               lockAudit = { supported: false, status: 'UNKNOWN', slot: null, locks: [], errors: [String(lockError?.message || lockError)],
                 reason: 'Raydium CLMM lock-state query failed; position custody remains unverified',
                 evidence: [{ check: 'raydium-clmm-lock-state-observation', status: 'UNKNOWN', reason: 'Raydium CLMM lock-state query failed: ' + String(lockError?.message || lockError) },
+                  { check: 'raydium-clmm-position-custody', status: 'UNKNOWN', reason: 'Raydium CLMM lock-state query failed; position custody remains unverified' },
+                  { check: 'raydium-clmm-fee-key', status: 'UNKNOWN', reason: 'Raydium CLMM lock-state query failed; Fee Key remains unverified' },
                   { check: 'lp-control', status: 'UNKNOWN', reason: 'Raydium CLMM lock-state query failed; LP control remains unverified' }] };
             }
-            creatorSignals.securityEvidence.push(...lockAudit.evidence.filter(item => item.check !== 'lp-control'),
-              ...lockAudit.evidence.filter(item => item.check === 'lp-control'));
+            const positionCustodyChecks = [];
+            const feeKeyChecks = [];
+            if (lockAudit.supported && lockAccounts && lockAudit.locks.length <= 8) {
+              try {
+                const feeKeyResponses = await Promise.all(lockAudit.locks.map(lock =>
+                  rpc('getTokenLargestAccounts', [lock.feeNftMint, { commitment: 'confirmed' }], { cache: false })
+                ));
+                const feeKeyTokenAddresses = feeKeyResponses.map(response => response?.value?.[0]?.address || null);
+                const sourceSlots = [lockAudit.slot, ...feeKeyResponses.map(response => response?.context?.slot)];
+                if (sourceSlots.some(slot => !Number.isSafeInteger(Number(slot)) || Number(slot) <= 0)) {
+                  throw new Error('CLMM Fee Key largest-account response did not include a valid RPC context slot');
+                }
+                const accountAddresses = [...new Set(lockAudit.locks.flatMap((lock, index) => [
+                  lock.positionId, lock.lockedNftAccount, lock.feeNftMint, feeKeyTokenAddresses[index]
+                ]).filter(Boolean))];
+                const accountBatch = await rpc('getMultipleAccounts', [accountAddresses, {
+                  encoding: 'jsonParsed', commitment: 'confirmed',
+                  minContextSlot: Math.max(...sourceSlots.map(Number))
+                }], { cache: false });
+                const accountMap = new Map(accountAddresses.map((address, index) => [address, accountBatch?.value?.[index] || null]));
+                const personalPositions = lockAudit.locks.map(lock => decodeRaydiumClmmPersonalPosition({
+                  row: { pubkey: lock.positionId, account: accountMap.get(lock.positionId) },
+                  clmmProgramId: RAYDIUM_CLMM_PROGRAM_ID
+                }));
+                const positionMintAddresses = personalPositions.map(position => position.supported ? position.nftMint : null);
+                const mintAddresses = [...new Set(positionMintAddresses.filter(Boolean))];
+                const mintBatch = mintAddresses.length ? await rpc('getMultipleAccounts', [mintAddresses, {
+                  encoding: 'jsonParsed', commitment: 'confirmed',
+                  minContextSlot: Number(accountBatch?.context?.slot || Math.max(...sourceSlots.map(Number)))
+                }], { cache: false }) : { value: [] };
+                const mintMap = new Map(mintAddresses.map((address, index) => [address, mintBatch?.value?.[index] || null]));
+                for (let index = 0; index < lockAudit.locks.length; index++) {
+                  const lock = lockAudit.locks[index];
+                  const personalPosition = personalPositions[index];
+                  const lockedNftAccount = accountMap.get(lock.lockedNftAccount);
+                  const positionMintAccount = personalPosition.supported ? mintMap.get(personalPosition.nftMint) : null;
+                  const positionMintInfo = positionMintAccount?.data?.parsed?.info;
+                  const tokenProgramValid = [ 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' ].includes(positionMintAccount?.owner);
+                  const positionMintValid = Boolean(tokenProgramValid &&
+                    positionMintAccount?.owner === lockedNftAccount?.owner &&
+                    positionMintInfo?.supply === '1' && positionMintInfo?.decimals === 0);
+                  const expectedPosition = personalPosition.supported
+                    ? PublicKey.findProgramAddressSync(
+                        [Buffer.from('position', 'utf8'), new PublicKey(personalPosition.nftMint).toBuffer()],
+                        new PublicKey(RAYDIUM_CLMM_PROGRAM_ID)
+                      )[0].toBase58()
+                    : null;
+                  const custody = !personalPosition.supported
+                    ? { status: 'UNKNOWN', reason: personalPosition.reason }
+                    : expectedPosition !== lock.positionId
+                      ? { status: 'FAIL', reason: 'Personal-position PDA does not match its NFT mint' }
+                      : !positionMintValid
+                        ? { status: 'UNKNOWN', reason: 'Position NFT mint supply/program relationship is not verified' }
+                        : verifyRaydiumClmmPositionCustody({
+                            lockState: { supported: true, state: lock },
+                            tokenAccountRow: { pubkey: lock.lockedNftAccount, account: lockedNftAccount },
+                            personalPosition,
+                            expectedAuthority: PublicKey.findProgramAddressSync(
+                              [Buffer.from('program_authority_seed', 'utf8')],
+                              new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
+                            )[0].toBase58(),
+                            clmmProgramId: RAYDIUM_CLMM_PROGRAM_ID
+                          });
+                  positionCustodyChecks.push({ status: custody.status, reason: custody.reason,
+                    positionId: lock.positionId, positionNftMint: personalPosition.nftMint || null,
+                    expectedPositionPda: expectedPosition, positionMintVerified: positionMintValid,
+                    custodyEvidence: custody.evidence || null });
+                  const feeMintAccount = accountMap.get(lock.feeNftMint);
+                  const feeHolderAccount = feeKeyTokenAddresses[index] ? accountMap.get(feeKeyTokenAddresses[index]) : null;
+                  const feeMintInfo = feeMintAccount?.data?.parsed?.info;
+                  const feeHolderInfo = feeHolderAccount?.data?.parsed?.info;
+                  const feeTop = feeKeyResponses[index]?.value?.[0];
+                  const feeVerified = feeMintAccount?.owner === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' &&
+                    feeHolderAccount?.owner === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' &&
+                    feeMintInfo?.supply === '1' && feeMintInfo?.decimals === 0 &&
+                    feeTop?.amount === '1' && feeTop?.decimals === 0 &&
+                    feeHolderInfo?.mint === lock.feeNftMint && feeHolderInfo?.tokenAmount?.amount === '1';
+                  feeKeyChecks.push({ status: feeVerified ? 'PASS' : 'UNKNOWN',
+                    reason: feeVerified ? 'Fee Key one-of-one mint and current token-account holder verified' : 'Fee Key mint/holder evidence is incomplete or does not match expected NFT properties',
+                    mint: lock.feeNftMint, currentHolder: feeVerified ? feeHolderInfo.owner : null });
+                }
+              } catch (custodyError) {
+                console.warn('RAYDIUM_CLMM_CUSTODY_UNKNOWN pool=' + pairAddress + ' reason=' + String(custodyError?.message || custodyError));
+              }
+            }
+            if (lockAccounts) {
+              lockAudit = buildRaydiumClmmLockEvidence({
+                programAccounts: lockAccounts, poolAddress: pairAddress, deriveLockedPositionPda,
+                positionCustodyChecks, feeKeyChecks, observedAt: new Date().toISOString()
+              });
+            }
+            creatorSignals.securityEvidence.push(...lockAudit.evidence);
             creatorSignals.lpPoolAudit = {
               status: 'OBSERVED', dex: 'Raydium CLMM', poolAddress: pairAddress,
               tokenMints: [token0Mint, token1Mint], rpcSlot: poolAudit.slot,
