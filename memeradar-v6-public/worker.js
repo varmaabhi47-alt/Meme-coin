@@ -289,9 +289,9 @@ async function inspectCoinIntelligence(mint, env) {
   const observedAt = new Date().toISOString();
   const evidence = [];
   const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
-  let pairs = [], dexError = null, mintData = null, supply = null, largest = null;
+  let pairs = [], dexError = null, mintData = null, supply = null, largest = null, tradeScan={scanned:0,stored:0,rows:[]};
   try {
-    const dex = await upstreamJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`);
+    const dex = await upstreamJson("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint));
     pairs = normalizeDexPairs(dex, { mint, observedAt });
     if (!pairs.length) dexError = "DexScreener returned no matching Solana pair";
     else {
@@ -300,10 +300,19 @@ async function inspectCoinIntelligence(mint, env) {
       evidence.push(makeEvidence({
         check:"liquidity-depth", status: Number.isFinite(liq) && liq >= 10000 ? "PASS" : "FAIL",
         source:"DexScreener /latest/dex/tokens", observedAt,
-        evidenceRef: best.url || best.pairAddress || `mint:${mint}`,
-        reason: Number.isFinite(liq) ? `Observed pair liquidity: ${Math.round(liq)} USD` : "Pair liquidity field is missing",
+        evidenceRef: best.url || best.pairAddress || ("mint:" + mint),
+        reason: Number.isFinite(liq) ? ("Observed pair liquidity: " + Math.round(liq) + " USD (screening floor: $10,000)") : "Pair liquidity field is missing",
         confidence:0.85, maxAgeMs:120000, details:{liquidityUsd:liq,pairAddress:best.pairAddress,dexId:best.dexId}
       }));
+      try {
+        const prior=await env.DB.prepare("SELECT observed_at,liquidity_usd FROM coin_market_snapshots WHERE mint=? AND pair_address=? ORDER BY id DESC LIMIT 1").bind(mint,best.pairAddress).first();
+        const priorAt=Date.parse(prior?.observed_at||"");
+        const priorLiq=Number(prior?.liquidity_usd);
+        if(prior&&Number.isFinite(priorAt)&&Date.now()-priorAt<=15*60*1000&&priorLiq>0&&Number.isFinite(liq)) {
+          const changePct=(liq/priorLiq-1)*100;
+          evidence.push(makeEvidence({check:"liquidity-behaviour",status:changePct<=-30?"FAIL":"PASS",source:"DexScreener time-series snapshots",observedAt,evidenceRef:best.url||("pair:"+best.pairAddress),reason:"Observed liquidity change "+changePct.toFixed(1)+"% since "+prior.observed_at,confidence:0.75,maxAgeMs:120000,details:{previousLiquidityUsd:priorLiq,currentLiquidityUsd:liq,changePct}}));
+        }
+      } catch {}
     }
   } catch (error) { dexError = String(error?.message || error); }
 
@@ -322,22 +331,39 @@ async function inspectCoinIntelligence(mint, env) {
     }
     if (supply?.value && largest?.value) {
       const concentration = assessHolderConcentration(largest.value, supply.value.amount);
-      // Largest token accounts are not owner-resolved wallets. Preserve the observation,
-      // but do not mislabel account concentration as beneficial-owner concentration.
-      evidence.push(makeEvidence({check:"holder-concentration",status:"UNKNOWN",source:"Solana finalized RPC getTokenSupply + getTokenLargestAccounts",observedAt,evidenceRef:`slot:${supply.context?.slot || "unknown"}:mint:${mint}`,reason:"Largest token accounts observed, but account owners/LP vaults are not resolved; beneficial-owner concentration cannot yet be established",details:concentration}));
+      evidence.push(makeEvidence({check:"holder-concentration",status:"UNKNOWN",source:"Solana finalized RPC getTokenSupply + getTokenLargestAccounts",observedAt,evidenceRef:"slot:"+(supply.context?.slot || "unknown")+":mint:"+mint,reason:"Largest token accounts observed, but account owners/LP vaults are not resolved; beneficial-owner concentration cannot yet be established",details:concentration}));
+    }
+    if(pairs.length) {
+      const best=[...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+      try { tradeScan=await collectRecentSwaps(env,mint,best.pairAddress,rpcUrl,observedAt); }
+      catch(error) { tradeScan={scanned:0,stored:0,rows:[],error:String(error?.message||error)}; }
     }
   }
+
+  let launch=null;
+  try { launch=await env.DB.prepare("SELECT signature,event_type,source,slot,observed_at FROM coin_launch_events WHERE mint=? ORDER BY observed_at DESC LIMIT 1").bind(mint).first(); } catch {}
+  const tradeRows=tradeScan.rows||[];
+  const pnlSummary=summarizeObservedPnl(tradeRows);
+  const patterns=analyzeObservedTradePatterns(tradeRows,launch?Number(launch.slot):null);
+  const tradeRefs=tradeRows.slice(0,20).map(x=>"signature:"+x.signature);
+  evidence.push(makeEvidence({check:"wallet-pnl",status:"UNKNOWN",source:"Solana finalized RPC / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:tradeRows.length?"Observed-window realized PnL reconstructed from a bounded pool-transaction sample; this is not a complete wallet ledger":"No reconstructable swap history was returned for the sampled pool transactions",details:{...pnlSummary,transactionsScanned:tradeScan.scanned,transactionsStored:tradeScan.stored,coverage:"bounded recent sample"}}));
+  evidence.push(makeEvidence({check:"sniper-activity",status:"UNKNOWN",source:"Solana finalized RPC / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.earlyBuyCount?"Buys were observed within the first five slots after the recorded launch/pool event; this alone does not prove automated sniping":"Launch slot or early transaction sample is incomplete",details:{launchSlot:launch?.slot??null,earlyBuyCount:patterns.earlyBuyCount,earlyBuyers:patterns.earlyBuyers}}));
+  evidence.push(makeEvidence({check:"launch-bundles",status:"UNKNOWN",source:"Solana finalized RPC / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.sameSlotBuyClusters.length?"Multiple wallets bought in the same slot; this is a same-slot cluster, not proof of a private bundle":"No same-slot multi-wallet buy cluster found in the bounded sample",details:{sameSlotBuyClusters:patterns.sameSlotBuyClusters}}));
+  evidence.push(makeEvidence({check:"wash-trading",status:"UNKNOWN",source:"Solana finalized RPC / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.rapidRoundTrips.length?"Rapid buy/sell round trips observed; these may be trading activity and are not by themselves proof of wash trading":"No rapid round trip found in the bounded sample",details:{rapidRoundTrips:patterns.rapidRoundTrips}}));
+  if(launch) evidence.push(makeEvidence({check:"launch-event",status:"PASS",source:"Helius Enhanced Webhook / "+String(launch.source||"program event"),observedAt:launch.observed_at,evidenceRef:"signature:"+launch.signature,reason:"On-chain token/pool lifecycle event received and persisted",confidence:0.9,details:{eventType:launch.event_type,slot:launch.slot}}));
 
   const existing = new Set(evidence.map(x=>x.check));
   for (const check of REQUIRED_COIN_CHECKS) if (!existing.has(check)) {
     const source = check === "liquidity-depth" ? "DexScreener" : rpcUrl ? "Solana RPC coverage boundary" : "Provider not configured";
     evidence.push(makeEvidence({check,status:"UNKNOWN",source,observedAt,evidenceRef:null,reason:
-      check === "lp-control" ? "LP mint/burn, locker and pool-vault ownership verification is not implemented" :
+      check === "lp-control" ? "LP mint/burn, locker and pool-vault ownership verification is not implemented in this report adapter" :
       check === "sellability" ? "No independent finalized transaction simulation or route-level sellability proof is available" :
       check === "holder-concentration" ? "Owner-resolved holder distribution is unavailable" :
-      check.includes("wallet") || check.includes("bundle") || check.includes("sniper") || check.includes("wash") || check.includes("developer") || check.includes("whale") ? "Cross-transaction history and entity attribution are not yet connected for this check" :
-      check === "creator-history" ? "Creator identity and historical token deployment attribution are not yet verified" :
-      check === "liquidity-behaviour" ? "Time-series liquidity observations are not yet persisted" :
+      check === "wallet-funding-links" ? "No verified funding-transfer graph is available for the observed buyers" :
+      check === "wallet-clusters" ? "Funding-linked entity clustering is not yet derived from complete wallet transfer histories" :
+      check === "developer-behaviour" || check === "creator-history" ? "Creator identity and historical deployment/exit attribution are not yet verified" :
+      check === "whale-exits" ? "Largest beneficial owners and their complete sell flows are not yet resolved" :
+      check === "liquidity-behaviour" ? "A prior comparable liquidity snapshot is not yet available" :
       "Required provider observation is unavailable"}));
   }
   let walletConfluence = null;
@@ -350,17 +376,14 @@ async function inspectCoinIntelligence(mint, env) {
     confidence:walletConfluence.signal?0.7:null,
     details:{independentGroups:walletConfluence.independentGroups,distinctSlots:walletConfluence.distinctSlots,gateFresh:walletConfluence.gateFresh}
   }));
-  try {
-    const launch=await env.DB.prepare("SELECT signature,event_type,source,slot,observed_at FROM coin_launch_events WHERE mint=? ORDER BY observed_at DESC LIMIT 1").bind(mint).first();
-    if(launch) evidence.push(makeEvidence({check:"launch-event",status:"PASS",source:"Helius Enhanced Webhook / "+String(launch.source||"program event"),observedAt:launch.observed_at,evidenceRef:"signature:"+launch.signature,reason:"On-chain token/pool lifecycle event received and persisted",confidence:0.9,details:{eventType:launch.event_type,slot:launch.slot}}));
-  } catch {}
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
-    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED"},
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
     dexScreenerError:dexError, pairs,
     mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
     supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
     largestTokenAccounts:largest?.value || null,
+    tradeScan:{scanned:tradeScan.scanned,stored:tradeScan.stored,rows:tradeRows.length,error:tradeScan.error||null},
     report
   };
 }
