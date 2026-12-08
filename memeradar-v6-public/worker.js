@@ -498,12 +498,15 @@ async function persistDiscoveredProfiles(env, profiles, observedAt) {
   }
 }
 
-async function persistScheduledReport(env, report, sourceStatus, observedAt) {
+async function persistScheduledReport(env, report, sourceStatus, observedAt, pairs = []) {
   const previous = await env.DB.prepare("SELECT last_verdict,telegram_last_sent_at FROM coin_discovery_events WHERE mint=?").bind(report.mint).first();
   await env.DB.prepare("INSERT INTO coin_evidence_snapshots (mint,observed_at,verdict,evidence_json,source_status_json) VALUES (?,?,?,?,?)")
     .bind(report.mint,observedAt,report.verdict,JSON.stringify(report),JSON.stringify(sourceStatus)).run();
   await env.DB.prepare("UPDATE coin_discovery_events SET last_report_at=?,last_verdict=?,last_evidence_json=? WHERE mint=?")
     .bind(observedAt,report.verdict,JSON.stringify(report),report.mint).run();
+  const best=[...(pairs||[])].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+  if(best?.pairAddress) await env.DB.prepare("INSERT INTO coin_market_snapshots(mint,observed_at,pair_address,liquidity_usd,volume_5m_usd,volume_1h_usd,price_usd,slot) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(report.mint,observedAt,best.pairAddress,best.liquidityUsd,best.volume?.m5??null,best.volume?.h1??null,best.priceUsd??null,null).run();
 
   // Notify only on a newly observed HIGH_RISK state; never spam every polling cycle.
   const token=String(env.TELEGRAM_BOT_TOKEN||"").trim();
@@ -531,7 +534,7 @@ async function runScheduledIntelligence(env) {
   for(const row of pending.results||[]) {
     try {
       const data=await inspectCoinIntelligence(String(row.mint),env);
-      await persistScheduledReport(env,data.report,data.sourceStatus,data.observedAt);
+      await persistScheduledReport(env,data.report,data.sourceStatus,data.observedAt,data.pairs);
     } catch(error) {
       console.error("Scheduled coin inspection failed",String(row.mint),String(error?.message||error));
     }
