@@ -78,9 +78,9 @@
     .row-flash-up { animation: flashUp 1.3s ease-out; }
     .row-flash-down { animation: flashDown 1.3s ease-out; }
     /* Legacy V5 and paper-trading surfaces are retained in source only. */
-    #tab-btn-radar, #tab-btn-autotrader, #tab-btn-ledger, #tab-btn-bot, #tab-btn-research,
-    #view-radar, #view-autotrader, #view-ledger, #view-bot, #view-research,
-    #global-error-banner { display: none !important; }
+    #tab-btn-radar, #tab-btn-autotrader, #tab-btn-ledger, #tab-btn-bot, #tab-btn-research, #tab-btn-telemetry,
+    #view-radar, #view-autotrader, #view-ledger, #view-bot, #view-research, #view-telemetry,
+    #global-error-banner, #legacy-session-telemetry { display: none !important; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-term-bg text-slate-200 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
@@ -116,7 +116,7 @@
         </div>
 
         <!-- Telemetry Strip -->
-        <div class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-term-panel border border-term-border font-mono text-[11px] tabular-nums">
+        <div id="legacy-session-telemetry" class="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-term-panel border border-term-border font-mono text-[11px] tabular-nums">
           <div title="Session Uptime">
             <span class="text-slate-500">UP:</span>
             <span id="hud-uptime" class="text-slate-200 font-semibold">00:00:00</span>
@@ -1004,7 +1004,7 @@ node meme-radar-autobot-24-7.mjs
       // Polling & Health
       sessionStartMs: Date.now(),
       pollIntervalSec: 0,
-      countdownSec: 30,
+      countdownSec: 0,
       isFetching: false,
       consecutiveFailures: 0,
       inBackoff: false,
@@ -3047,10 +3047,18 @@ main();
         document.getElementById('v6-fresh-gates').textContent = Number(data.freshPassingGates || 0).toLocaleString();
         stateEl.textContent = 'CONNECTED · REAL DATA';
         stateEl.className = 'mt-2 text-sm font-bold font-mono text-emerald-300';
+        const hudHealth = document.getElementById('hud-health-text');
+        const hudDot = document.getElementById('hud-health-dot');
+        if (hudHealth) hudHealth.textContent = 'V6 API';
+        if (hudDot) hudDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
         document.getElementById('v6-last-updated').textContent = 'Updated ' + new Date(Number(data.observedAt)).toLocaleTimeString();
       } catch (error) {
         stateEl.textContent = 'API ERROR';
         stateEl.className = 'mt-2 text-sm font-bold font-mono text-rose-300';
+        const hudHealth = document.getElementById('hud-health-text');
+        const hudDot = document.getElementById('hud-health-dot');
+        if (hudHealth) hudHealth.textContent = 'API ERROR';
+        if (hudDot) hudDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-400';
         document.getElementById('v6-last-updated').textContent = String(error.message || error).slice(0, 140);
       }
     }
