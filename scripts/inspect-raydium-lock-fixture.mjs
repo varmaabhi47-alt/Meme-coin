@@ -158,19 +158,29 @@ async function collectTransactions(lockAddresses, escrowAddress, lpMint) {
       const settleEvents = decodeSettleEvents(logs);
       const collectLogs = logs.filter(line => /CollectCpFees|collect_cp_fees|SettleCpFeeEvent/i.test(line));
       if (!settleEvents.length && !collectLogs.length) continue;
+      const outerInstructions = (tx.transaction?.message?.instructions || []).map((ix, index) => ({
+        index, programId: ix.programId || null, accounts: ix.accounts || [],
+        data: ix.data || null, parsed: ix.parsed || null
+      }));
+      const lockProgramInstructions = outerInstructions.filter(ix => ix.programId === RAYDIUM_LP_LOCK_PROGRAM_ID);
       transactions.push({
         signature: item.signature,
         slot: tx.slot ?? item.slot ?? null,
         blockTime: tx.blockTime ?? item.blockTime ?? null,
         lockStateAddress: item.address,
+        accountKeys,
         settleEvents,
+        collectLogCount: collectLogs.length,
         escrowAccountIndex: escrowIndex >= 0 ? escrowIndex : null,
         escrowPreBalance: tokenBalanceForAccount(tx.meta?.preTokenBalances, escrowIndex, lpMint),
         escrowPostBalance: tokenBalanceForAccount(tx.meta?.postTokenBalances, escrowIndex, lpMint),
-        lockProgramInstructions: (tx.transaction?.message?.instructions || [])
-          .filter(ix => ix.programId === RAYDIUM_LP_LOCK_PROGRAM_ID)
-          .map(ix => ({ programId: ix.programId, accounts: ix.accounts || [], data: ix.data || null, parsed: ix.parsed || null })),
-        relevantLogs: logs.filter(line => /Program data:|CollectCpFees|collect_cp_fees|SettleCpFeeEvent|Instruction: Collect/i.test(line)).slice(0, 60)
+        preTokenBalances: tx.meta?.preTokenBalances || [],
+        postTokenBalances: tx.meta?.postTokenBalances || [],
+        outerInstructions,
+        lockProgramInstructions,
+        innerInstructions: tx.meta?.innerInstructions || [],
+        logMessages: logs,
+        relevantLogs: logs.filter(line => /Program data:|CollectCpFees|collect_cp_fees|SettleCpFeeEvent|Instruction: Collect/i.test(line)).slice(0, 120)
       });
     } catch (error) {
       transactions.push({
