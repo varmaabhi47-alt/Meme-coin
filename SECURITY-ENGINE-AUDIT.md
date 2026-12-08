@@ -125,3 +125,14 @@ Limitations: This does not prove a token is safe. The Token-2022 extension polic
 
 Token-2022 policy refinement: the parser now uses an explicit low-risk allowlist rather than assuming every unrecognized extension is safe. Transfer hooks, permanent delegates, confidential features, pausable/non-transferable behavior, transfer-fee controls and default-account-state controls are marked FAIL/review-required. Only a small set of metadata/group-pointer extensions currently passes; an unclassified extension is UNKNOWN. This is deliberately conservative and can reject legitimate tokens. The allowlist needs protocol-level review and fixtures from real RPC responses before any production use.
 
+
+
+## Implementation progress — liquidity evidence boundary
+
+- Added a pair-snapshot adapter that records positive/zero liquidity observations with pair identity, source, timestamp and a two-minute freshness window.
+- Explicitly separates a reported liquidity figure from proof that LP tokens or concentrated-liquidity positions are locked, burned or inaccessible to the creator.
+- Because no verified protocol-specific pool/LP ownership parser is present, `lp-control` remains UNKNOWN.
+- The Solana hard gate now requires both a fresh liquidity observation and a verified LP-control result. Since the current adapter cannot establish LP control, Solana candidates remain blocked rather than being labelled safe based on a DexScreener number.
+- Added deterministic tests for positive, missing and zero-liquidity observations. These tests have not yet been executed in this environment.
+
+This is intentionally fail-closed and will reduce candidate throughput until audited pool-program adapters are implemented. A future adapter must identify the exact pool program and account layout, verify LP mint/position ownership and lock/burn destination from on-chain accounts, and attach slot-addressable evidence. A provider's generic liquidity field is not sufficient.
