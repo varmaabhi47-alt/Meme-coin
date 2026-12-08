@@ -4,8 +4,8 @@ import { aggregateEvidence, makeEvidence, normalizeDexPairs, assessHolderConcent
 const DASHBOARD_ORIGIN = "https://memeradar-v4.pages.dev";
 const CORS = {
   "Access-Control-Allow-Origin": DASHBOARD_ORIGIN,
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Cache-Control": "no-store",
   "Vary": "Origin"
 };
@@ -471,19 +471,19 @@ export default {
       launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET)
     });
     if (url.pathname === "/discover") {
-      try { return json({ok:true,simulated:false,source:"DexScreener token-profiles/latest/v1",observedAt:new Date().toISOString(),tokens:await discoverLatestSolanaTokens()}); }
-      catch (error) { return json({ok:false,simulated:false,error:"dexscreener_discovery_failed",detail:String(error?.message||error)},502); }
-    }
-    if (url.pathname === "/evidence") {
-      const mint=String(url.searchParams.get("mint")||"").trim();
-      if(!BASE58_MINT.test(mint)) return json({ok:false,error:"invalid_solana_mint_address"},400);
       try {
-        const rows=await env.DB.prepare("SELECT observed_at,verdict,evidence_json,source_status_json FROM coin_evidence_snapshots WHERE mint=? ORDER BY id DESC LIMIT 50").bind(mint).all();
-        return json({ok:true,mint,count:(rows.results||[]).length,snapshots:(rows.results||[]).map(row=>({
-          observedAt:row.observed_at,verdict:row.verdict,
-          evidence:JSON.parse(row.evidence_json),sourceStatus:JSON.parse(row.source_status_json)
-        }))});
-      } catch(error) { return json({ok:false,mint,error:"evidence_history_unavailable",detail:String(error?.message||error)},503); }
+        const observedAt=new Date().toISOString();
+        const profiles=await discoverLatestSolanaTokens();
+        const launchRows=await env.DB.prepare("SELECT mint,source,event_type,signature,slot,observed_at FROM coin_launch_events WHERE observed_at>=? ORDER BY observed_at DESC LIMIT 100").bind(new Date(Date.now()-24*60*60*1000).toISOString()).all();
+        const byMint=new Map(profiles.map(x=>[x.mint,{...x,sources:[x.source]}]));
+        for(const event of launchRows.results||[]) {
+          const prior=byMint.get(event.mint)||{mint:event.mint,chainId:"solana",source:"Helius Enhanced Webhook",sources:[]};
+          if(!prior.sources.includes("Helius Enhanced Webhook"))prior.sources.push("Helius Enhanced Webhook");
+          prior.launchEvent={type:event.event_type,signature:event.signature,slot:event.slot,observedAt:event.observed_at};
+          byMint.set(event.mint,prior);
+        }
+        return json({ok:true,simulated:false,sources:["DexScreener token profiles","Helius Enhanced launch/pool events"],observedAt,tokens:[...byMint.values()].slice(0,150)});
+      } catch (error) { return json({ok:false,simulated:false,error:"coin_discovery_failed",detail:String(error?.message||error)},502); }
     }
     if (url.pathname === "/coin-intelligence") {
       const mint=String(url.searchParams.get("mint")||"").trim();
