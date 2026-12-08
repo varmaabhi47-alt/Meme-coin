@@ -392,6 +392,17 @@ export default {
       try { return json({ok:true,simulated:false,source:"DexScreener token-profiles/latest/v1",observedAt:new Date().toISOString(),tokens:await discoverLatestSolanaTokens()}); }
       catch (error) { return json({ok:false,simulated:false,error:"dexscreener_discovery_failed",detail:String(error?.message||error)},502); }
     }
+    if (url.pathname === "/evidence") {
+      const mint=String(url.searchParams.get("mint")||"").trim();
+      if(!BASE58_MINT.test(mint)) return json({ok:false,error:"invalid_solana_mint_address"},400);
+      try {
+        const rows=await env.DB.prepare("SELECT observed_at,verdict,evidence_json,source_status_json FROM coin_evidence_snapshots WHERE mint=? ORDER BY id DESC LIMIT 50").bind(mint).all();
+        return json({ok:true,mint,count:(rows.results||[]).length,snapshots:(rows.results||[]).map(row=>({
+          observedAt:row.observed_at,verdict:row.verdict,
+          evidence:JSON.parse(row.evidence_json),sourceStatus:JSON.parse(row.source_status_json)
+        }))});
+      } catch(error) { return json({ok:false,mint,error:"evidence_history_unavailable",detail:String(error?.message||error)},503); }
+    }
     if (url.pathname === "/coin-intelligence") {
       const mint=String(url.searchParams.get("mint")||"").trim();
       if(!BASE58_MINT.test(mint)) return json({ok:false,error:"invalid_solana_mint_address"},400);
