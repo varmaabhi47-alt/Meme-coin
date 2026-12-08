@@ -95,6 +95,8 @@ Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read
 PR #19 adds the first connected coin-first pipeline:
 - DexScreener latest Solana token-profile discovery and per-mint pair/liquidity observations.
 - Finalized Solana RPC mint-account, token-supply and largest-token-account observations.
+- Bounded recent pool-transaction scanning through standard Solana RPC and the existing conservative `reconstructSolSwap` parser; observed-window wallet PnL, early-slot buy, same-slot cluster and rapid round-trip evidence is attached with explicit incomplete-sample caveats.
+- Five-minute liquidity snapshots and a short-window liquidity-drop check.
 - A unified evidence ledger with source, timestamp, reference, freshness, confidence and explicit unresolved checks.
 - A conservative verdict: `HIGH_RISK` for evidence-backed failures, `INSUFFICIENT_EVIDENCE` when any required evidence is missing/stale, and `NO_CRITICAL_FLAGS` only when all configured checks pass. It never emits `SAFE`.
 - D1 persistence for discovery records and time-stamped evidence snapshots.
@@ -109,7 +111,7 @@ This is an initial end-to-end data path, not completion of every intelligence en
 - Beneficial-owner holder concentration (largest token accounts are retrieved, but owner/LP-vault resolution is not yet complete).
 - Sellability/exit simulation.
 - Creator deployment history and developer behaviour.
-- Funding links, realized wallet PnL, clusters, bundle/sniper attribution and wash-trade detection.
+- Funding-link graph, full-history wallet PnL, entity clusters, definitive bundle/sniper attribution and confirmed wash-trade detection remain incomplete. The current report includes bounded swap-derived observations only; those checks stay UNKNOWN.
 - Whale exits and longitudinal liquidity behaviour.
 
 DexScreener token profiles are discovery candidates, not a canonical on-chain launch event feed. A reliable independent launch-event feed still needs a verified program-event/webhook adapter and replay/backfill validation. No unknown check is counted as a pass.
