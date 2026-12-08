@@ -189,7 +189,8 @@ async function discoverCandidates() {
   for (let page = 1; page <= MAX_POOL_PAGES; page++) {
     const query = new URLSearchParams({
       poolType: 'standard',
-      poolSortField: 'liquidity',
+      // Match the official Burn & Earn API example's documented list sort.
+      poolSortField: 'default',
       sortType: 'desc',
       pageSize: String(PAGE_SIZE),
       page: String(page)
