@@ -3133,6 +3133,21 @@ main();
         const summary=document.createElement('summary');summary.className='text-xs font-semibold cursor-pointer';summary.textContent='Raw report JSON (copyable audit record)';
         const pre=document.createElement('pre');pre.className='text-[10px] mi-muted whitespace-pre-wrap break-all mt-3';pre.textContent=JSON.stringify(report,null,2);
         raw.append(summary,pre);reportEl.append(raw);
+        try{
+          const historyResponse=await fetch('/api/v6/evidence?mint='+encodeURIComponent(mint),{cache:'no-store'});
+          const history=await historyResponse.json();
+          if(historyResponse.ok&&history.ok){
+            const historyCard=document.createElement('div');historyCard.className='mi-report-card';
+            const historyTitle=document.createElement('div');historyTitle.className='mi-kicker mb-2';historyTitle.textContent='Stored evidence history · '+history.count+' snapshots';historyCard.append(historyTitle);
+            (history.snapshots||[]).slice(0,10).forEach(snapshot=>{
+              const line=document.createElement('div');line.className='mi-check';
+              const label=document.createElement('span');label.className='text-xs text-slate-200';label.textContent=snapshot.verdict+' · '+snapshot.observedAt;
+              const count=document.createElement('span');count.className='text-[10px] mi-muted';count.textContent=String(snapshot.evidence?.coverage?.passed||0)+' pass / '+String(snapshot.evidence?.coverage?.unresolved||0)+' unresolved';
+              line.append(label,count);historyCard.append(line);
+            });
+            reportEl.append(historyCard);
+          }
+        }catch{}
         resultEl.textContent='MINT: '+mint+'\nVERDICT: '+report.verdict+'\nCOVERAGE: '+JSON.stringify(report.coverage)+'\nOBSERVED: '+data.observedAt+'\nSOURCE STATUS: '+JSON.stringify(data.sourceStatus);
       }catch(error){
         const message='LIVE LOOKUP FAILED: '+String(error.message||error);
