@@ -3074,14 +3074,18 @@ main();
       if (!mint) { resultEl.textContent = 'Enter a mint address first.'; return; }
       resultEl.textContent = 'Querying live D1 confluence and finalized Solana mint controls…';
       try {
-        const [confluenceResponse, securityResponse] = await Promise.all([
-          fetch(V6_DASHBOARD_API + '/dashboard?mint=' + encodeURIComponent(mint), { cache: 'no-store' }),
-          fetch(V6_DASHBOARD_API + '/token-security?mint=' + encodeURIComponent(mint), { cache: 'no-store' })
-        ]);
-        const [confluence, security] = await Promise.all([
-          confluenceResponse.json().catch(() => ({})),
-          securityResponse.json().catch(() => ({}))
-        ]);
+        // Coin verification is the primary request. Wallet/D1 confluence is optional enrichment
+        // and must never block a mint-control inspection if the wallet service is unavailable.
+        const securityResponse = await fetch(V6_DASHBOARD_API + '/token-security?mint=' + encodeURIComponent(mint), { cache: 'no-store' });
+        const security = await securityResponse.json().catch(() => ({}));
+        let confluenceResponse = { ok: false, status: 0 };
+        let confluence = {};
+        try {
+          confluenceResponse = await fetch(V6_DASHBOARD_API + '/dashboard?mint=' + encodeURIComponent(mint), { cache: 'no-store' });
+          confluence = await confluenceResponse.json().catch(() => ({}));
+        } catch (walletError) {
+          confluence = { error: String(walletError.message || walletError) };
+        }
         const lines = ['MINT: ' + mint];
         if (confluenceResponse.ok && confluence.ok && confluence.mintConfluence) {
           const c = confluence.mintConfluence;
@@ -3137,7 +3141,14 @@ main();
         addReportCard('Coverage limitations','Full coin verdict remains UNKNOWN','LP control, holder concentration, sellability and creator history are not yet included in this endpoint.');
         await loadV6Dashboard();
       } catch (error) {
-        resultEl.textContent = 'LIVE LOOKUP FAILED: ' + String(error.message || error);
+        const message = 'LIVE LOOKUP FAILED: ' + String(error.message || error);
+        resultEl.textContent = message;
+        const report = document.getElementById('v6-report-content');
+        report.replaceChildren();
+        const failure = document.createElement('div');
+        failure.className = 'mi-report-card text-sm text-rose-300';
+        failure.textContent = message + ' · No safety verdict was produced.';
+        report.append(failure);
       }
     }
     setInterval(() => { if (state.activeTab === 'v6') loadV6Dashboard(); }, 60000);
