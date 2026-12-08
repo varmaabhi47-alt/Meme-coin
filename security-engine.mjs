@@ -139,3 +139,113 @@ export function evaluateSecurityEvidence(checks = [], requiredChecks = [], optio
     checks: normalized
   };
 }
+
+export const SOLANA_TOKEN_PROGRAMS = Object.freeze({
+  SPL_TOKEN: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+  TOKEN_2022: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+});
+
+const PRIVILEGED_TOKEN_2022_EXTENSIONS = /transfer.?hook|permanent.?delegate|confidential|pausable|non.?transferable/i;
+
+/**
+ * Convert one jsonParsed getAccountInfo response into mint/authority evidence.
+ * This does not fetch data. Callers must pass the actual RPC result and slot.
+ * Unknown program/extension parsing is never treated as safe.
+ */
+export function buildMintSecurityEvidence({
+  mintAddress,
+  accountInfo,
+  source = 'solana-rpc',
+  observedAt = new Date().toISOString(),
+  slot = null,
+  now = Date.now()
+} = {}) {
+  const ref = Number.isSafeInteger(Number(slot)) && Number(slot) > 0
+    ? `slot:${Number(slot)}:mint:${String(mintAddress || 'unknown')}`
+    : null;
+  const account = accountInfo?.value;
+  const info = account?.data?.parsed?.info;
+  const programId = String(account?.owner || '');
+  const hasParsedMint = Boolean(account && info && typeof info === 'object' &&
+    ['mint', 'token'].includes(String(account?.data?.parsed?.type || '').toLowerCase()));
+
+  const evidence = [];
+  if (!hasParsedMint) {
+    evidence.push(createSecurityEvidence({
+      check: 'mint-authority', status: 'UNKNOWN',
+      reason: 'Mint account was not returned as a parsed mint account',
+      source, observedAt, evidenceRef: ref, now
+    }));
+    evidence.push(createSecurityEvidence({
+      check: 'freeze-authority', status: 'UNKNOWN',
+      reason: 'Mint account was not returned as a parsed mint account',
+      source, observedAt, evidenceRef: ref, now
+    }));
+    evidence.push(createSecurityEvidence({
+      check: 'token-2022-extensions', status: 'UNKNOWN',
+      reason: 'Token program and extension data are unavailable',
+      source, observedAt, evidenceRef: ref, now
+    }));
+    return { evidence, programId: programId || null, mintAuthority: null, freezeAuthority: null, extensions: null };
+  }
+
+  const supported = Object.values(SOLANA_TOKEN_PROGRAMS).includes(programId);
+  const mintAuthority = info.mintAuthority ?? null;
+  const freezeAuthority = info.freezeAuthority ?? null;
+  const common = { source, observedAt, evidenceRef: ref, now };
+
+  for (const [check, authority] of [
+    ['mint-authority', mintAuthority],
+    ['freeze-authority', freezeAuthority]
+  ]) {
+    evidence.push(createSecurityEvidence({
+      check,
+      status: !supported || !ref ? 'UNKNOWN' : authority ? 'FAIL' : 'PASS',
+      reason: !supported ? 'Unsupported or unknown token program' :
+        !ref ? 'RPC context slot unavailable; evidence cannot be anchored' :
+        authority ? `Active authority: ${authority}` : 'Authority is revoked',
+      confidence: supported && ref ? 1 : null,
+      ...common
+    }));
+  }
+
+  let extensions = null;
+  if (programId === SOLANA_TOKEN_PROGRAMS.SPL_TOKEN) {
+    extensions = [];
+    evidence.push(createSecurityEvidence({
+      check: 'token-2022-extensions', status: ref ? 'PASS' : 'UNKNOWN',
+      reason: ref ? 'Classic SPL Token program; Token-2022 extensions do not apply' :
+        'RPC context slot unavailable; evidence cannot be anchored',
+      confidence: ref ? 1 : null,
+      ...common
+    }));
+  } else if (programId === SOLANA_TOKEN_PROGRAMS.TOKEN_2022) {
+    if (Array.isArray(info.extensions)) {
+      extensions = info.extensions.map(item => String(item?.extension || item?.type || 'unknown'));
+      const risky = extensions.filter(name => PRIVILEGED_TOKEN_2022_EXTENSIONS.test(name));
+      evidence.push(createSecurityEvidence({
+        check: 'token-2022-extensions',
+        status: !ref ? 'UNKNOWN' : risky.length ? 'FAIL' : 'PASS',
+        reason: !ref ? 'RPC context slot unavailable; evidence cannot be anchored' :
+          risky.length ? `Review-required Token-2022 extensions: ${risky.join(', ')}` :
+          'No configured privileged Token-2022 extensions observed',
+        confidence: ref ? 0.95 : null,
+        ...common
+      }));
+    } else {
+      evidence.push(createSecurityEvidence({
+        check: 'token-2022-extensions', status: 'UNKNOWN',
+        reason: 'RPC parser did not expose Token-2022 extension data',
+        ...common
+      }));
+    }
+  } else {
+    evidence.push(createSecurityEvidence({
+      check: 'token-2022-extensions', status: 'UNKNOWN',
+      reason: 'Unsupported or unknown token program',
+      ...common
+    }));
+  }
+
+  return { evidence, programId: programId || null, mintAuthority, freezeAuthority, extensions };
+}
