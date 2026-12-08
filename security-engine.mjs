@@ -442,8 +442,8 @@ export function buildRaydiumClmmLockEvidence({
     observedAt: rows.length && slotValid ? observedAt : null, evidenceRef: rows.length ? ref : null,
     maxAgeMs: 2 * 60_000, now };
   const detailStatus = checks => {
+    if (Array.isArray(checks) && checks.some(item => item?.status === 'FAIL')) return 'FAIL';
     if (!supported || !Array.isArray(checks) || checks.length !== locks.length || !checks.length) return 'UNKNOWN';
-    if (checks.some(item => item?.status === 'FAIL')) return 'FAIL';
     return checks.every(item => item?.status === 'PASS') ? 'PASS' : 'UNKNOWN';
   };
   const custodyStatus = detailStatus(positionCustodyChecks);
