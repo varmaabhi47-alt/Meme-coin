@@ -452,15 +452,20 @@ test('Raydium CPMM lock control requires common-slot escrow reconciliation and o
     feeKeyLargestAccounts, observedAt: new Date(NOW).toISOString(), now: NOW
   };
   const verified = buildRaydiumCpLockControlEvidence(options);
-  assert.equal(verified.status, 'PASS');
+  assert.equal(verified.status, 'UNKNOWN');
   assert.equal(verified.escrow.amountRaw, '900');
   assert.equal(verified.feeKeys[0].verified, true);
-  assert.equal(verified.evidence.find(item => item.check === 'lp-control').status, 'PASS');
+  assert.equal(verified.evidence.find(item => item.check === 'raydium-cp-lock-escrow').status, 'PASS');
+  assert.equal(verified.evidence.find(item => item.check === 'raydium-cp-fee-key').status, 'PASS');
+  assert.equal(verified.evidence.find(item => item.check === 'lp-control').status, 'UNKNOWN');
+  assert.equal(verified.reconciliation.status, 'UNKNOWN');
+  assert.equal(verified.reconciliation.deltaVsLockedOnlyRaw, '0');
 
   const mismatchedEscrow = structuredClone(accountBatch);
   mismatchedEscrow.value[0].data.parsed.info.tokenAmount.amount = '899';
   const mismatch = buildRaydiumCpLockControlEvidence({ ...options, accountBatch: mismatchedEscrow });
   assert.equal(mismatch.status, 'UNKNOWN');
+  assert.equal(mismatch.reconciliation.deltaVsLockedOnlyRaw, '-1');
   assert.equal(mismatch.evidence.find(item => item.check === 'lp-control').status, 'UNKNOWN');
 
   const wrongFeeSupply = structuredClone(accountBatch);
