@@ -1,6 +1,13 @@
 name: Raydium CLMM live lock fixture (read-only)
 
 on:
+  push:
+    branches: [security-first-v6]
+    paths:
+      - 'scripts/inspect-raydium-clmm-lock-fixture.mjs'
+      - 'scripts/lib/raydium-clmm-lock.mjs'
+      - 'package.json'
+      - '.github/workflows/raydium-clmm-lock-fixture.yml'
   workflow_dispatch:
 
 permissions:
