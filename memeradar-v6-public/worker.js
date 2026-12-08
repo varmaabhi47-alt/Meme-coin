@@ -270,6 +270,16 @@ async function inspectCoinIntelligence(mint, env) {
       check === "liquidity-behaviour" ? "Time-series liquidity observations are not yet persisted" :
       "Required provider observation is unavailable"}));
   }
+  let walletConfluence = null;
+  try { walletConfluence = await mintConfluence(env,mint,Date.now()); } catch {}
+  if (walletConfluence) evidence.push(makeEvidence({
+    check:"smart-wallet-confluence",status:walletConfluence.signal?"PASS":"UNKNOWN",
+    source:"Cloudflare D1 / Helius SWAP webhook",observedAt,
+    evidenceRef:walletConfluence.evidenceRefs?.join(",")||null,
+    reason:walletConfluence.signal ? "Independent curated-wallet buy confluence observed across distinct slots" : (walletConfluence.reasons||[]).join(", ") || "No qualifying confluence observation",
+    confidence:walletConfluence.signal?0.7:null,
+    details:{independentGroups:walletConfluence.independentGroups,distinctSlots:walletConfluence.distinctSlots,gateFresh:walletConfluence.gateFresh}
+  }));
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
     ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED"},
@@ -283,7 +293,7 @@ async function inspectCoinIntelligence(mint, env) {
 
 async function mintConfluence(env, mint, now) {
   const active = await env.DB.prepare("SELECT address,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
-  const rows = await env.DB.prepare("SELECT wallet,slot,occurred_at,sol_amount,correlation_group FROM smart_wallet_buys WHERE mint=? AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at DESC").bind(mint, now - 15 * 60 * 1000, now).all();
+  const rows = await env.DB.prepare("SELECT wallet,signature,slot,occurred_at,sol_amount,correlation_group FROM smart_wallet_buys WHERE mint=? AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at DESC").bind(mint, now - 15 * 60 * 1000, now).all();
   const gate = await env.DB.prepare("SELECT passed,checked_at FROM token_gate_status WHERE mint=?").bind(mint).first();
   const byAddress = new Map((active.results || []).map(w => [String(w.address), w]));
   const eligible = (rows.results || []).filter(row => {
@@ -309,6 +319,7 @@ async function mintConfluence(env, mint, now) {
     required: 2,
     gateFresh,
     signal: signal ? "SMART_MONEY_CONFLUENCE" : null,
+    evidenceRefs: independent.map(r => `signature:${String(r.signature||"unknown")}:slot:${String(r.slot||"unknown")}`),
     latest: Math.max(0, ...independent.map(r => Number(r.occurred_at) || 0)),
     reasons: [
       ...(independent.length < 2 ? ["insufficient-independent-wallets"] : []),
