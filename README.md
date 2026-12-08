@@ -93,3 +93,29 @@ Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read
 ## Deployment status
 
 PR #11 is merged into `main`. Cloudflare confirms that the production Pages project `memeradar-v4` successfully deployed commit `d77661afdda3c08becb80bd03f9dbdf1c341df5a` from `main` on 2026-12-08; the canonical production deployment completed successfully. This verifies the dashboard Pages deployment, not the backend services.\n\nThe Cloudflare Worker inventory shows `memeradar-state-api` last modified on 2026-11-26 and `memeradar-v6-public` last modified on 2026-11-26, before the V6 security-first merge. They have not yet been redeployed from the merged V6 source. The existing D1 database was queried read-only and contains the expected application tables: `curated_smart_wallets`, `portfolio_state`, `smart_wallet_buys` and `token_gate_status` (plus Cloudflare's internal `_cf_KV` table); this confirms table presence, not that every migration or data path is correct. The current repository State API source still exposes legacy portfolio/trading-era behavior and must be refactored and reviewed before any redeployment. End-to-end webhook ingestion and Telegram delivery also need separate verification. Do not call the full platform production-ready until the Workers, D1 schema/data, webhook ingestion and Telegram path are checked together.
+
+
+## Live mint-security API
+
+The read-only public Worker exposes:
+
+```text
+GET https://memeradar-v6-public.varmaabhi47.workers.dev/token-security?mint=<SOLANA_MINT_ADDRESS>
+```
+
+It reads the finalized Solana mint account through `HELIUS_RPC_URL` and evaluates mint authority, freeze authority and Token-2022 extension evidence using the shared evidence engine. Every check is anchored to the RPC context slot.
+
+The endpoint deliberately returns `securityVerdict: UNKNOWN` even when all mint controls pass. It does not yet evaluate liquidity/LP control, holder concentration, sellability or creator-wallet history. RPC errors and rate limits are surfaced, never converted into a safety verdict.
+
+### Deploying the public Worker
+
+The deployment workflow is manual: **Actions → Deploy V6 public read API → Run workflow**. It runs the complete V6 verification suite first, checks that the Cloudflare Worker already has the `HELIUS_RPC_URL` secret, and only then deploys the read-only Worker using `memeradar-v6-public/wrangler.toml`.
+
+Required GitHub Actions repository secrets:
+- `CLOUDFLARE_API_TOKEN` — Cloudflare API token with permission to deploy Workers.
+- `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID.
+
+Required Cloudflare Worker secret:
+- `HELIUS_RPC_URL` — the Helius Solana mainnet RPC URL. Set it with `npx wrangler secret put HELIUS_RPC_URL --config memeradar-v6-public/wrangler.toml`.
+
+The workflow refuses to deploy if any required credential is missing. Never put the RPC URL or API token in source code, workflow YAML, or a public issue. This workflow deploys only the public read API; it does not change the State API Worker or D1 schema.
