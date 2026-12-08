@@ -395,6 +395,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             rpc('getTokenLargestAccounts', [lpMint, { commitment: 'confirmed' }])
           ]);
           const lpAccounts = lpLargest?.value || [];
+          if (!lpAccounts.length) throw new Error('LP largest-account query returned no token accounts');
           const lpOwnerResponse = lpAccounts.length
             ? await rpc('getMultipleAccounts', [lpAccounts.map(x => x.address), { encoding: 'jsonParsed', commitment: 'confirmed' }])
             : { value: [] };
