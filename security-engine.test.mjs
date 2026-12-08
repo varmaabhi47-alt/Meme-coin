@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createSecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
@@ -301,14 +302,16 @@ test('Raydium CPMM pool parser requires the canonical owner and account discrimi
 
 
 
-test('Raydium CPMM lock state parser decodes provisional fields but never claims LP-control PASS', async () => {
+test('Raydium CPMM lock state parser decodes official fields but never claims LP-control PASS', async () => {
   const { buildRaydiumCpLockEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID } = await import('./security-engine.mjs');
   const key = '11111111111111111111111111111111';
   const poolAddress = key;
   const lpMint = key;
   const feeNftMint = key;
   const state = Buffer.alloc(256);
-  Buffer.from([25, 10, 238, 197, 207, 234, 73, 22]).copy(state, 0);
+  const discriminator = createHash('sha256').update('account:LockedCpLiquidityState').digest().subarray(0, 8);
+  assert.deepEqual([...discriminator], [25, 10, 238, 197, 207, 234, 73, 22]);
+  discriminator.copy(state, 0);
   state.writeBigUInt64LE(900n, 8);
   state.writeBigUInt64LE(20n, 16);
   state.writeBigUInt64LE(3n, 24);
