@@ -215,6 +215,126 @@
   },
   "decisionLog": [
     {
+      "ts": 1796732773937,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "梁杰财",
+      "chainId": "bsc",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 1h sells below minimum; 1h buy ratio below minimum; 5m buy ratio unavailable; 5m price change unavailable; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773937,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "OPCAT",
+      "chainId": "ethereum",
+      "reason": "liquidity below minimum; 1h sells below minimum; 24h volume below minimum; 5m buy ratio unavailable; 5m price change unavailable; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773936,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "Even",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 1h sells below minimum; 24h buy ratio below minimum; 1h buy ratio below minimum; 5m buy ratio unavailable; 5m price change unavailable; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773936,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "TRUTH",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; 1h sells below minimum; 24h volume below minimum; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773936,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "FIREGOAT",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773935,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "ALM",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 1h sells below minimum; 1h buy ratio below minimum; 5m buy ratio unavailable; 5m price change unavailable; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773935,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "PFP",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773935,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "NSFW",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 5m buy ratio below minimum; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773934,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "WAJ",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 1h sells below minimum; 1h buy ratio below minimum; 5m buy ratio unavailable; 5m price change unavailable; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773934,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "ASSETS",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 1h buy ratio below minimum; 5m buy ratio below minimum; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773934,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "Oatmeal",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 24h volume below minimum; 24h buy ratio below minimum; 1h buy ratio below minimum; 5m buy ratio unavailable; 5m price change unavailable; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773933,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "URANUS",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; 1h buy ratio below minimum; 5m buy ratio below minimum; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773933,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "yoshi",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 5m buy ratio below minimum; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773933,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "pippin",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; paper trade size too large for liquidity; 5m buy ratio below minimum; previous liquidity unavailable"
+    },
+    {
+      "ts": 1796732773932,
+      "timeStr": "12:26:13",
+      "action": "PREFILTER",
+      "symbol": "Monkeypox",
+      "chainId": "solana",
+      "reason": "liquidity below minimum; previous liquidity unavailable"
+    },
+    {
       "ts": 1796694516701,
       "timeStr": "01:48:36",
       "action": "PREFILTER",
@@ -1293,126 +1413,6 @@
       "symbol": "CLAIMER",
       "chainId": "solana",
       "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 24h volume below minimum"
-    },
-    {
-      "ts": 1795563416601,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "Firefly",
-      "chainId": "solana",
-      "reason": "liquidity below minimum; paper trade size too large for liquidity; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416601,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "SANTA",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 1h sells below minimum; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416600,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "CLARYX",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 24h volume below minimum"
-    },
-    {
-      "ts": 1795563416600,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "SCRAP",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum"
-    },
-    {
-      "ts": 1795563416600,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "BFI",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416600,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "FLUTE",
-      "chainId": "solana",
-      "reason": "liquidity below minimum; paper trade size too large for liquidity; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416599,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "BLOCK",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 1h sells below minimum; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416599,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "BTC",
-      "chainId": "solana",
-      "reason": "liquidity below minimum"
-    },
-    {
-      "ts": 1795563416599,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "BOUNCER",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416598,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "SCOOBY",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416598,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "CHARITY",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum"
-    },
-    {
-      "ts": 1795563416598,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "RAGE",
-      "chainId": "solana",
-      "reason": "liquidity below minimum; paper trade size too large for liquidity; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416597,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "Town",
-      "chainId": "solana",
-      "reason": "liquidity below minimum; paper trade size too large for liquidity; 24h volume below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416597,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "Streamer",
-      "chainId": "solana",
-      "reason": "liquidity unavailable; trade-to-liquidity unavailable; liquidity/FDV below minimum; 24h buy ratio below minimum"
-    },
-    {
-      "ts": 1795563416596,
-      "timeStr": "23:36:56",
-      "action": "PREFILTER",
-      "symbol": "trilly",
-      "chainId": "solana",
-      "reason": "liquidity below minimum; paper trade size too large for liquidity; 24h buy ratio below minimum"
     }
   ],
   "lastHourlySummaryMs": 0,
@@ -1527,7 +1527,22 @@
     "ethereum:0xd1845a294f6a2f702ca3d1778c76fc4254ee9f51": 54250.37,
     "ethereum:0xd8584027c78a13709f7405455942fe5fde71659a": 20343.74,
     "bsc:0xbeb66605591bf1c0de0499dc1d52221cf59d6b1c": 67842.03,
-    "bsc:0x4230d81dce4a3cc06f991051539b0256c1dfd6d8": 34723.63
+    "bsc:0x4230d81dce4a3cc06f991051539b0256c1dfd6d8": 34723.63,
+    "solana:cxqgjxpa4zrqbpq8d3mue4y2txfxp17y6frcykr68pcs": 7357.19,
+    "solana:5qnuj7hxauamakqfkmndhrz6dumn168ixzzxdnajpump": 2704.4,
+    "solana:6shxvcice5aaofwgekt5xdkzzr8zbre3rphxdegypump": 2740.55,
+    "solana:h23jnbnuqta89icum8dbu7m6lywmj6xqoseqqywhjxqf": 36044.74,
+    "solana:auo4rvqrpfjjprasxrqb2f4vbkbmvehrey1cwmgxpump": 1443.16,
+    "solana:9wgqd1p4ygtpmhqdlm9xrpwbj9ytyi6xftjkx9anpump": 4002,
+    "solana:h8fnnusivkrhiji5cyzyksmkpqzg4fgq6evz4fampump": 1385.75,
+    "solana:2x44qdu1nja4c9l14e7y6bguruqtwy8gydafpzfqpump": 3218.36,
+    "solana:hcxabi8h7jt7btvvljkmzkugv9fc9w4bhyuabpxipump": 4947.96,
+    "solana:c8jnkhtyqsbpfrsjsdrq6l7hkjo1chpefqpstz2opump": 1316.47,
+    "solana:9hrkejjawp7euepmzo9zkqfdgy58epywjviezygcgoat": 4650.32,
+    "solana:bcjqavlsprbp4zigkvnhbbvrjsmvzcsuxaby41fhrl5z": 26470.04,
+    "solana:5wmwuoraa8vlgwpv4rjnbfenchtbw6nnuxqyxkuypump": 1718.35,
+    "ethereum:0x939914cb121768506e769acb54efe7e52c59b189": 8748.27,
+    "bsc:0x3df5552bd226b00e147ea172d07c7be109687777": 3140.28
   },
   "firstLiquidityByPair": {
     "solana:aughnhb2zfz62chpkzmtutqrh75duvgn91yfeu3fpump": 13179.7,
@@ -1595,8 +1610,23 @@
     "ethereum:0xd1845a294f6a2f702ca3d1778c76fc4254ee9f51": 54250.37,
     "ethereum:0xd8584027c78a13709f7405455942fe5fde71659a": 20343.74,
     "bsc:0xbeb66605591bf1c0de0499dc1d52221cf59d6b1c": 67842.03,
-    "bsc:0x4230d81dce4a3cc06f991051539b0256c1dfd6d8": 34723.63
+    "bsc:0x4230d81dce4a3cc06f991051539b0256c1dfd6d8": 34723.63,
+    "solana:cxqgjxpa4zrqbpq8d3mue4y2txfxp17y6frcykr68pcs": 7357.19,
+    "solana:5qnuj7hxauamakqfkmndhrz6dumn168ixzzxdnajpump": 2704.4,
+    "solana:6shxvcice5aaofwgekt5xdkzzr8zbre3rphxdegypump": 2740.55,
+    "solana:h23jnbnuqta89icum8dbu7m6lywmj6xqoseqqywhjxqf": 36044.74,
+    "solana:auo4rvqrpfjjprasxrqb2f4vbkbmvehrey1cwmgxpump": 1443.16,
+    "solana:9wgqd1p4ygtpmhqdlm9xrpwbj9ytyi6xftjkx9anpump": 4002,
+    "solana:h8fnnusivkrhiji5cyzyksmkpqzg4fgq6evz4fampump": 1385.75,
+    "solana:2x44qdu1nja4c9l14e7y6bguruqtwy8gydafpzfqpump": 3218.36,
+    "solana:hcxabi8h7jt7btvvljkmzkugv9fc9w4bhyuabpxipump": 4947.96,
+    "solana:c8jnkhtyqsbpfrsjsdrq6l7hkjo1chpefqpstz2opump": 1316.47,
+    "solana:9hrkejjawp7euepmzo9zkqfdgy58epywjviezygcgoat": 4650.32,
+    "solana:bcjqavlsprbp4zigkvnhbbvrjsmvzcsuxaby41fhrl5z": 26470.04,
+    "solana:5wmwuoraa8vlgwpv4rjnbfenchtbw6nnuxqyxkuypump": 1718.35,
+    "ethereum:0x939914cb121768506e769acb54efe7e52c59b189": 8748.27,
+    "bsc:0x3df5552bd226b00e147ea172d07c7be109687777": 3140.28
   },
   "consecutiveRiskExits": 0,
-  "skippedZeroLiquidityPairs": 42
+  "skippedZeroLiquidityPairs": 51
 }
