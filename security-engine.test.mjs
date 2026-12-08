@@ -558,10 +558,10 @@ test('Raydium CPMM shared escrow reconciliation aggregates every lock state befo
     state.writeBigUInt64LE(spec.unclaimed, 24);
     state.writeBigUInt64LE(10000n, 32);
     state.writeBigUInt64LE(1n, 56);
-    Buffer.from(poolAddress ? Buffer.from(keyBytes(poolAddress), 'hex') : []).copy(state, 64);
-    Buffer.from(keyBytes(spec.feeNftMint), 'hex').copy(state, 96);
-    Buffer.from(keyBytes(spec.lockedOwner), 'hex').copy(state, 128);
-    Buffer.from(keyBytes(lpMint), 'hex').copy(state, 160);
+    keyBytes(poolAddress).copy(state, 64);
+    keyBytes(spec.feeNftMint).copy(state, 96);
+    keyBytes(spec.lockedOwner).copy(state, 128);
+    keyBytes(lpMint).copy(state, 160);
     return {
       pubkey: spec.lockAddress,
       account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [state.toString('base64'), 'base64'] }
@@ -633,4 +633,4 @@ function keyBytes(value) {
   let leadingZeroes = 0;
   while (leadingZeroes < value.length && value[leadingZeroes] === '1') leadingZeroes++;
   return Buffer.from([...new Array(leadingZeroes).fill(0), ...bytes]);
-});
+}
