@@ -146,7 +146,12 @@ export const SOLANA_TOKEN_PROGRAMS = Object.freeze({
   TOKEN_2022: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 });
 
-const PRIVILEGED_TOKEN_2022_EXTENSIONS = /transfer.?hook|permanent.?delegate|confidential|pausable|non.?transferable/i;
+const REVIEW_REQUIRED_TOKEN_2022_EXTENSIONS = /transfer.?hook|permanent.?delegate|confidential|pausable|non.?transferable|transfer.?fee|default.?account.?state/i;
+const KNOWN_LOW_RISK_TOKEN_2022_EXTENSIONS = new Set([
+  'immutableowner', 'metadatapointer', 'tokenmetadata',
+  'grouppointer', 'tokengroup', 'groupmemberpointer', 'tokengroupmember'
+]);
+const normalizeExtensionName = value => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
  * Convert one jsonParsed getAccountInfo response into mint/authority evidence.
@@ -223,14 +228,17 @@ export function buildMintSecurityEvidence({
   } else if (programId === SOLANA_TOKEN_PROGRAMS.TOKEN_2022) {
     if (Array.isArray(info.extensions)) {
       extensions = info.extensions.map(item => String(item?.extension || item?.type || 'unknown'));
-      const risky = extensions.filter(name => PRIVILEGED_TOKEN_2022_EXTENSIONS.test(name));
+      const risky = extensions.filter(name => REVIEW_REQUIRED_TOKEN_2022_EXTENSIONS.test(name));
+      const unknown = extensions.filter(name => !risky.includes(name) &&
+        !KNOWN_LOW_RISK_TOKEN_2022_EXTENSIONS.has(normalizeExtensionName(name)));
       evidence.push(createSecurityEvidence({
         check: 'token-2022-extensions',
-        status: !ref ? 'UNKNOWN' : risky.length ? 'FAIL' : 'PASS',
+        status: !ref || unknown.length ? 'UNKNOWN' : risky.length ? 'FAIL' : 'PASS',
         reason: !ref ? 'RPC context slot unavailable; evidence cannot be anchored' :
           risky.length ? `Review-required Token-2022 extensions: ${risky.join(', ')}` :
-          'No configured privileged Token-2022 extensions observed',
-        confidence: ref ? 0.95 : null,
+          unknown.length ? `Unclassified Token-2022 extensions: ${unknown.join(', ')}` :
+          'All observed Token-2022 extensions are on the explicit low-risk allowlist',
+        confidence: ref && !unknown.length ? 0.95 : null,
         ...common
       }));
     } else {
