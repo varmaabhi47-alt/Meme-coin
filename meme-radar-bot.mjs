@@ -531,10 +531,12 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             },
             lockControlAudit: {
               status: controlAudit.status,
+              observationsComplete: controlAudit.supported,
               slot: controlAudit.slot,
               escrow: controlAudit.escrow,
               feeKeys: controlAudit.feeKeys,
               totalLockedLpAmountRaw: controlAudit.totalLockedLpAmountRaw,
+              reconciliation: controlAudit.reconciliation,
               errors: controlAudit.errors
             },
             controlVerdict: controlAudit.status,
