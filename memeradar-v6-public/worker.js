@@ -27,11 +27,11 @@ function allowedOrigin(request) {
 
 // Per-isolate guardrail only; Cloudflare-level rate limiting is still needed
 // for a globally coordinated quota across multiple Worker isolates.
-function consumeTokenSecurityBudget(request) {
+function consumeTokenSecurityBudget(request, limit = TOKEN_SECURITY_LIMIT) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const now = nowMs();
   const recent = (tokenSecurityRequests.get(ip) || []).filter(ts => now - ts < TOKEN_SECURITY_WINDOW_MS);
-  if (recent.length >= TOKEN_SECURITY_LIMIT) {
+  if (recent.length >= limit) {
     tokenSecurityRequests.set(ip, recent);
     return false;
   }
@@ -582,6 +582,7 @@ export default {
       } catch (error) { return json({ok:false,simulated:false,error:"coin_discovery_failed",detail:String(error?.message||error)},502); }
     }
     if (url.pathname === "/coin-intelligence") {
+      if(!consumeTokenSecurityBudget(request,3)) return json({ok:false,error:"coin_intelligence_rate_limited",retryAfterSeconds:60,report:aggregateEvidence({mint:null,evidence:[],requiredChecks:REQUIRED_COIN_CHECKS})},429);
       const mint=String(url.searchParams.get("mint")||"").trim();
       if(!BASE58_MINT.test(mint)) return json({ok:false,error:"invalid_solana_mint_address"},400);
       try { return json(await inspectCoinIntelligence(mint,env)); }
