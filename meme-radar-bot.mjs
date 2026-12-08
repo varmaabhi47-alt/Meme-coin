@@ -507,7 +507,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             });
           }
           creatorSignals.securityEvidence.push(
-            ...lockAudit.evidence.filter(item => item.check !== 'lp-control'),
+            ...lockAudit.evidence.filter(item => !['lp-control', 'raydium-cp-lock-state-observation'].includes(item.check)),
             ...controlAudit.evidence
           );
           creatorSignals.lpPoolAudit = {
