@@ -166,3 +166,54 @@ test('returns UNKNOWN when parsed token-account data is unavailable', () => {
   });
   assert.equal(result.status, 'UNKNOWN');
 });
+
+
+test('decodes the official 281-byte CLMM PersonalPositionState and its NFT/pool/tick/liquidity fields', async () => {
+  const { decodeRaydiumClmmPersonalPosition, RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT } =
+    await import('./scripts/lib/raydium-clmm-lock.mjs');
+  const data = Buffer.alloc(RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT.accountSize);
+  Buffer.from(RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT.discriminatorHex, 'hex').copy(data);
+  data[8] = 9;
+  Buffer.alloc(32, 6).copy(data, 9);
+  Buffer.alloc(32, 7).copy(data, 41);
+  data.writeInt32LE(-443636, 73);
+  data.writeInt32LE(443636, 77);
+  data.writeBigUInt64LE(123n, 81);
+  data.writeBigUInt64LE(2n, 89);
+  data.writeBigUInt64LE(5n, 129);
+  data.writeBigUInt64LE(8n, 137);
+  const result = decodeRaydiumClmmPersonalPosition({
+    row: { pubkey: key(8), account: {
+      owner: 'clmm-program', data: [data.toString('base64'), 'base64']
+    }},
+    clmmProgramId: 'clmm-program'
+  });
+  assert.equal(result.supported, true);
+  assert.equal(result.nftMint, key(6));
+  assert.equal(result.poolId, key(7));
+  assert.equal(result.tickLowerIndex, -443636);
+  assert.equal(result.tickUpperIndex, 443636);
+  assert.equal(result.liquidityRaw, ((2n << 64n) + 123n).toString());
+  assert.equal(result.tokenFeesOwed0Raw, '5');
+  assert.equal(result.tokenFeesOwed1Raw, '8');
+});
+
+test('keeps malformed or wrong-owner CLMM personal-position accounts unsupported', async () => {
+  const { decodeRaydiumClmmPersonalPosition, RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT } =
+    await import('./scripts/lib/raydium-clmm-lock.mjs');
+  const data = Buffer.alloc(RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT.accountSize);
+  Buffer.from(RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT.discriminatorHex, 'hex').copy(data);
+  const row = { pubkey: key(8), account: {
+    owner: 'clmm-program', data: [data.toString('base64'), 'base64']
+  }};
+  const wrongOwner = decodeRaydiumClmmPersonalPosition({ row, clmmProgramId: 'other-program' });
+  assert.equal(wrongOwner.supported, false);
+  const wrongLayout = structuredClone(row);
+  const bytes = Buffer.from(wrongLayout.account.data[0], 'base64');
+  bytes[0] ^= 255;
+  wrongLayout.account.data[0] = bytes.toString('base64');
+  const malformed = decodeRaydiumClmmPersonalPosition({
+    row: wrongLayout, clmmProgramId: 'clmm-program'
+  });
+  assert.equal(malformed.supported, false);
+});
