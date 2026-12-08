@@ -1,33 +1,51 @@
-# MEME.RADAR V6
+# MEME.RADAR V6 — Security & On-chain Intelligence
 
-**V6 source of truth:** the `main` branch of this repository. The V4 Pages project name is retained for URL compatibility; it does not define the application version.
+**Source of truth:** `main`. Security-first development is being prepared on the `security-first-v6` branch.
+
+## Product scope
+
+Meme Radar is being refocused from a paper-trading bot into a Solana-first token security and on-chain intelligence platform.
+
+The product should:
+- Discover newly launched and actively traded tokens using real provider data.
+- Independently verify token authorities, token extensions, holders, liquidity and sellability.
+- Investigate creator history, wallet funding relationships and coordinated wallet clusters.
+- Reconstruct swaps from on-chain transactions before attributing wallet performance.
+- Detect launch bundles, sniper concentration, suspicious trading patterns and liquidity/developer exits.
+- Monitor evidence over time and send explainable Telegram/dashboard alerts.
+- Preserve raw evidence, timestamps, provider provenance and explicit unknown states.
 
 ## Production components
 
-- **Telegram bot / paper trader:** `meme-radar-bot.mjs` and the V5 engine modules.
-- **State API:** Cloudflare Worker `memeradar-state-api`, backed by the existing Cloudflare D1 database.
-- **V6 public API:** Cloudflare Worker `memeradar-v6-public`, for dashboard smart-money and confluence endpoints.
-- **Dashboard:** `index.html`, deployed to the existing `https://memeradar-v4.pages.dev` address.
-- **V6 smart-money curator:** `smart-wallet-curator.mjs`, `smart_wallets.json`, swap reconstruction, funding-link detection, wallet outcome attribution, and smart-money confluence modules.
+- **Dashboard:** `index.html`, currently deployed at `https://memeradar-v4.pages.dev`.
+- **State API:** Cloudflare Worker `memeradar-state-api`, backed by the existing D1 database.
+- **V6 public API:** Cloudflare Worker `memeradar-v6-public`.
+- **Wallet curator:** `smart-wallet-curator.mjs`, `smart_wallets.json`, funding-link detection, swap reconstruction and wallet outcome attribution.
+- **Event ingestion:** Helius webhook / RPC and the existing D1 sync path.
+- **Telegram:** alert delivery and operational telemetry.
+
+The old paper-trading bot, execution adapters, paper portfolio and trade ledgers are retained as legacy research artifacts for now. They are not part of the active product direction. The scheduled paper-bot GitHub Actions workflow is being removed. No live trading is enabled or authorized.
 
 ## Safety and data policy
 
-- Real market/RPC data only. No fabricated market quotes or mocked provider responses.
-- Paper trading only. Keep `LIVE_TRADING=false`; no live orders are enabled by this V6 baseline.
-- The curator is fail-closed when swap accounting or transaction history cannot be verified.
-- Curator target is up to 50 ACTIVE wallets; candidates must pass live vetting. Do not manually label unverified wallets ACTIVE.
-- Helius RPC usage is capped at 6 requests/second in the curator and tracked locally; provider errors and rate limits are surfaced.
-- Keep API keys and sync/webhook secrets in GitHub Actions Secrets and Cloudflare secret bindings. Never commit them or paste them into issues/chat.
+- Real market/RPC data only. Never fabricate quotes, transactions, wallet statistics, provider responses or risk evidence.
+- Missing or stale evidence must be represented as **UNKNOWN**, not silently treated as safe.
+- A third-party risk score is an input, never the final verdict.
+- Every finding should identify its evidence source, observation time, confidence and limitations.
+- Critical security gates fail closed when required evidence is missing or contradictory.
+- Do not label a wallet ACTIVE until its trade reconstruction and outcome attribution pass live vetting.
+- Helius RPC usage must obey the configured rate and monthly-credit budgets; provider errors and rate limits must be visible.
+- Keep API keys and sync/webhook secrets in GitHub Actions Secrets and Cloudflare secret bindings. Never commit them.
 
-## Entry qualification (V6)
-- **Legacy route:** original DexScreener discovery and V5 scoring; only clean RESEARCH candidates (score >= 80) qualify.
-- **Tracked-wallet route:** a fresh, reconstructed on-chain wallet BUY may also qualify a clean WATCH candidate (score 65–79). It cannot bypass any score reason, token-security, creator/holder, launch-bundle, liquidity, or circuit-breaker gate.
-- Wallet signals use the transaction's on-chain block time and expire after 3 minutes. Ambiguous swap accounting, missing block time, stale events, or failed RPC evidence do not create a buy signal.
-- Wallet-only paper entries use smaller sizing: 0.25x base size for one wallet and 0.5x for two or more wallet observations; the pool-liquidity and available-cash caps still apply.
-- The event listener supports up to 50 configured ACTIVE wallets. Actual coverage depends on the configured WebSocket provider and successful subscriptions.
-- Current seed file intentionally has **zero ACTIVE wallets** until user-provided addresses pass live curator vetting; do not treat this as active wallet coverage.
+## Required security verdicts
 
-## Verify locally
+- **VERIFIED:** required checks have fresh, sufficient evidence and no critical risk was found. This is not a guarantee against loss or future malicious behaviour.
+- **CAUTION:** evidence is incomplete, ambiguous, stale or contains material risk indicators.
+- **REJECTED:** a critical risk gate failed or strong evidence indicates malicious/manipulative behaviour.
+
+A numerical score must never override a critical rejection or convert unknown evidence into a pass.
+
+## Development and verification
 
 Node.js 24+ recommended.
 
@@ -36,50 +54,43 @@ npm install
 npm run v6:verify
 ```
 
-The verification script runs the repository syntax checks and automated tests.
+The current verification suite includes legacy bot tests while the execution code is retained for regression/reference. New security-engine tests should be independent of any trading or portfolio state.
 
-## Useful commands
+## Security-first roadmap
 
-```sh
-npm run dry-run
-npm run persistent
-npm run curator-dry-run
-npm run curate-wallets
-npm run sync-wallet-webhook
-npm run sync-wallet-buys
-npm run attribute-wallet-outcomes
-```
+See [SECURITY-ENGINE-AUDIT.md](./SECURITY-ENGINE-AUDIT.md) for the repository audit, known gaps and implementation order.
 
-The persistent bot requires the environment variables and secrets documented in `.env.example`. Use paper mode; do not enable live trading.
+## Infrastructure constraints
 
-## Wallet curator workflow
+- Target infrastructure cost: ₹0/month using existing Cloudflare Free Tier and Helius Free Tier allowances.
+- Do not add a paid API, database, RPC provider or model dependency without explicit approval.
+- Preserve the existing Pages hostname and Worker/D1 bindings unless a migration is separately tested and approved.
 
-1. Add candidate addresses through a candidates JSON/CSV/TXT import or research mint discovery.
-2. Run the curator with live Helius RPC credentials and review actual telemetry.
-3. Only addresses that pass the curator's real-data checks may become ACTIVE.
-4. Reconcile the Helius webhook and D1 metadata after the active set changes.
-5. Review weekly prune and outcome-attribution reports.
 
-Example candidate file:
+## Raydium security coverage
 
-```json
-{
-  "candidates": [
-    "CANDIDATE_WALLET_ADDRESS"
-  ]
-}
-```
+The V6 security engine now recognizes both Raydium CPMM and CLMM pool layouts.
 
-```sh
-node smart-wallet-curator.mjs --import candidates.json --dry-run
-```
+- **CPMM:** validates the canonical pool account, LP mint, Burn & Earn lock-state records, Fee Key-derived PDAs and the shared LP escrow. Candidate escrow-accounting equations remain diagnostic; they do not produce an LP-control PASS.
+- **CLMM:** validates the 1544-byte PoolState, 241-byte Burn & Earn LockedClmmPositionState, Fee-Key-derived lock PDA, 281-byte personal-position account, position NFT mint/PDA, lock-authority token-account custody and Fee Key mint/current-holder evidence.
+- The bot checks up to eight CLMM lock records per pool run. If more records exist, or any required observation is incomplete, the corresponding evidence remains UNKNOWN. Custody and Fee Key PASS are separate from the overall LP-control verdict.
+- **LP-control remains UNKNOWN** until we have sufficient evidence for program-level withdrawal semantics and comprehensive pool-level coverage. A locked NFT custody snapshot is not a guarantee against all future or protocol-level failure modes.
 
-## GitHub Actions
+### CLMM mainnet fixture
 
-The repository includes V5 engine and Path 2 CI, live API smoke checks, paper-bot scheduling, smart-wallet sync, curator discovery/verification/weekly maintenance, and weekly pruning. V6 CI runs syntax checks and tests on pushes and pull requests to `main`.
+A read-only GitHub Actions run on 2026-12-08 scanned the Raydium LP Lock program on Solana mainnet:
 
-Scheduled Actions are not a substitute for an always-on Telegram polling process. Use a persistent host for continuous bot operation.
+- Scan slot: `479065040`
+- Matching 241-byte CLMM lock-state accounts: `26,411`
+- Records inspected in this bounded sample: `8`, from `8` different pools
+- Position NFT custody checks: `8/8 PASS`
+- Fee Key one-of-one mint/current-holder checks: `8/8 PASS`
+- Overall security verdict: `UNKNOWN` by design
 
-## Cloudflare deployment note
+The raw JSON artifact is retained in GitHub Actions for 14 days. It contains public on-chain account observations; it does not contain RPC credentials. The collector spaces RPC requests at roughly 3.3 requests/second and performs no signing or transaction submission.
 
-Keep the current Pages project and hostname until the final API/CORS checks pass. Both Workers must remain attached to the intended D1 database. Do not delete legacy resources based on their names alone.
+Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. Enter a pool address to inspect that pool, or leave it blank for a bounded global sample. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
+
+### Deployment status
+
+Cloudflare Pages automatically builds branch previews for pull requests. The security-first-v6 preview is not the production main deployment. Production release still requires merging PR #11 after all required checks pass. The existing State API Worker and D1 bindings are not changed by the Raydium adapter work.
