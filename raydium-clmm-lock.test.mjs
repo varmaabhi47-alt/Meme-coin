@@ -97,3 +97,72 @@ test('keeps CLMM lock evidence UNKNOWN when position custody is not independentl
   assert.equal(result.supported, true);
   assert.equal(result.status, 'UNKNOWN');
 });
+
+import { verifyRaydiumClmmPositionCustody } from './scripts/lib/raydium-clmm-lock.mjs';
+
+function custodyFixture() {
+  const f = fixture();
+  const lockState = decodeRaydiumClmmLockState({
+    row: f.row, poolAddress: f.pool, positionId: f.position,
+    deriveLockedPositionPda: mint => mint === f.feeMint ? 'derived-lock-pda' : ''
+  });
+  return {
+    lockState,
+    tokenAccountRow: {
+      pubkey: key(5),
+      account: {
+        owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+        data: { parsed: { info: {
+          mint: key(6), owner: 'lock-authority-pda',
+          tokenAmount: { amount: '1' }, state: 'initialized'
+        }}}
+      }
+    },
+    personalPosition: {
+      address: f.position, poolId: f.pool, nftMint: key(6), programOwner: 'clmm-program'
+    }
+  };
+}
+
+test('verifies actual CLMM position NFT custody only when all account links match', () => {
+  const f = custodyFixture();
+  const result = verifyRaydiumClmmPositionCustody({
+    ...f, expectedAuthority: 'lock-authority-pda', clmmProgramId: 'clmm-program'
+  });
+  assert.equal(result.status, 'PASS');
+  assert.equal(result.evidence.amount, '1');
+});
+
+test('rejects a position NFT token account not controlled by lock authority', () => {
+  const f = custodyFixture();
+  f.tokenAccountRow.account.data.parsed.info.owner = 'attacker-wallet';
+  const result = verifyRaydiumClmmPositionCustody({
+    ...f, expectedAuthority: 'lock-authority-pda', clmmProgramId: 'clmm-program'
+  });
+  assert.equal(result.status, 'FAIL');
+  assert.match(result.reason, /lock authority/);
+});
+
+test('rejects wrong NFT mint, position link, or NFT amount', () => {
+  const f = custodyFixture();
+  f.tokenAccountRow.account.data.parsed.info.mint = key(7);
+  const wrongMint = verifyRaydiumClmmPositionCustody({
+    ...f, expectedAuthority: 'lock-authority-pda', clmmProgramId: 'clmm-program'
+  });
+  assert.equal(wrongMint.status, 'FAIL');
+  f.tokenAccountRow.account.data.parsed.info.mint = key(6);
+  f.tokenAccountRow.account.data.parsed.info.tokenAmount.amount = '2';
+  const wrongAmount = verifyRaydiumClmmPositionCustody({
+    ...f, expectedAuthority: 'lock-authority-pda', clmmProgramId: 'clmm-program'
+  });
+  assert.equal(wrongAmount.status, 'FAIL');
+});
+
+test('returns UNKNOWN when parsed token-account data is unavailable', () => {
+  const f = custodyFixture();
+  f.tokenAccountRow.account.data = ['opaque', 'base64'];
+  const result = verifyRaydiumClmmPositionCustody({
+    ...f, expectedAuthority: 'lock-authority-pda', clmmProgramId: 'clmm-program'
+  });
+  assert.equal(result.status, 'UNKNOWN');
+});
