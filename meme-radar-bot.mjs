@@ -326,7 +326,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     const [largest, supply, mintInfo] = await Promise.all([
       rpc('getTokenLargestAccounts', [tokenAddress, { commitment: 'confirmed' }], 1),
       rpc('getTokenSupply', [tokenAddress, { commitment: 'confirmed' }], 2),
-      rpc('getAccountInfo', [tokenAddress, { encoding: 'jsonParsed', commitment: 'confirmed', withContext: true }], 3)
+      rpc('getAccountInfo', [tokenAddress, { encoding: 'jsonParsed', commitment: 'confirmed' }], 3)
     ]);
     const accounts = largest?.value || [];
     const accountAddresses = accounts.map(account => account.address).filter(Boolean);
