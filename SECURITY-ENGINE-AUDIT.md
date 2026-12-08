@@ -183,7 +183,7 @@ Important limits:
 Decision:
 - No LP-lock parser or PASS verdict was added. `lp-control` remains UNKNOWN until the account layout and withdrawal semantics are independently verified against the current on-chain IDL/bytecode and real RPC fixtures.
 - Next safe step is to obtain and pin the current Lock program IDL/account discriminator and validate its fields against a real mainnet account at a known RPC slot. If that cannot be verified, keep the current fail-closed behavior.
-- No live transaction, signing, deployment, secret, Worker, D1 or Telegram change was made.
+- No transaction was signed or submitted; no deployment, secret, Worker, D1 or Telegram configuration was changed.
 
 Research references:
 - Raydium official program-address reference: https://github.com/raydium-io/raydium-docs-v1/blob/main/reference/program-addresses.mdx
@@ -203,7 +203,7 @@ A further pass through Raydium's current official documentation resolved one ear
 - Raydium's documentation warns that an on-chain IDL can lag a deployed program update. Any decoder must compare the fetched IDL with current program bytecode/account behavior and must fail closed on mismatches.
 - The Raydium pool-info API's `burnPercent` is useful as a cross-check, but it is an API-reported aggregate and must not independently establish a token-level PASS.
 
-This refines the prior note: the protocol-level permanence claim is documented by Raydium; what is still missing for Meme Radar is a tested on-chain verifier that binds a specific pool's LP mint and locked amount to the correct lock PDA, escrow token account and Fee Key NFT at a recorded RPC slot. Until those account relationships are decoded and fixture-tested, the engine keeps `lp-control` UNKNOWN.
+This refines the prior note: the protocol-level permanence claim is documented by Raydium. Subsequent work added the CPMM lock parser and a live mainnet fixture binding one pool, LP mint, lock PDA and escrow account at a recorded common slot. The Fee Key current holder and nonzero-unclaimed accounting remain unverified, so the engine keeps `lp-control` UNKNOWN.
 
 References:
 - https://github.com/raydium-io/raydium-docs-v1/blob/main/user-flows/burn-and-earn.mdx
