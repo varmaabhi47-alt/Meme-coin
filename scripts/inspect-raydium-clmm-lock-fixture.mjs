@@ -110,10 +110,6 @@ async function inspectLock(row, lockScanSlot, authority) {
   });
   if (!decoded.supported) return { status: 'UNSUPPORTED_LOCK_STATE', lockAddress: row.pubkey, decoded };
   const state = decoded.state;
-  const expectedPosition = PublicKey.findProgramAddressSync(
-    [Buffer.from(POSITION_SEED), new PublicKey(readPositionMintFromLockCandidate(row, state)).toBuffer()],
-    CLMM_PROGRAM_ID
-  )[0].toBase58();
   const [feeTokenAccounts] = await Promise.all([
     rpc('getTokenLargestAccounts', [state.feeNftMint, { commitment: 'confirmed' }])
   ]);
@@ -127,6 +123,12 @@ async function inspectLock(row, lockScanSlot, authority) {
     pubkey: state.positionId,
     account: positionAccount
   });
+  const expectedPosition = personalPosition.supported
+    ? PublicKey.findProgramAddressSync(
+        [Buffer.from(POSITION_SEED), new PublicKey(personalPosition.nftMint).toBuffer()],
+        CLMM_PROGRAM_ID
+      )[0].toBase58()
+    : null;
   const custody = verifyRaydiumClmmPositionCustody({
     lockState: decoded,
     tokenAccountRow: { pubkey: state.lockedNftAccount, account: lockedNftAccount },
@@ -178,12 +180,6 @@ async function inspectLock(row, lockScanSlot, authority) {
 function decodePool(row) {
   const data = Buffer.from(row.account.data[0], 'base64');
   return new PublicKey(data.subarray(41, 73)).toBase58();
-}
-
-// The personal-position account itself supplies nft_mint. This placeholder
-// intentionally returns the lock's position id only for initial PDA diagnostics.
-function readPositionMintFromLockCandidate(_row, _state) {
-  return PublicKey.default.toBase58();
 }
 
 async function main() {
