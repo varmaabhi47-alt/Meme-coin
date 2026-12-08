@@ -456,8 +456,16 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             largestHolderCount: topRows.length,
             topHolderSharePct: Number(topRows.reduce((sum, row) => sum + (row.shareOfMintSupplyPct || 0), 0).toFixed(4)),
             topHolders: topRows,
+            lockStateScan: {
+              supported: lockAudit.supported,
+              slot: lockAudit.slot ?? null,
+              lockCount: lockAudit.locks.length,
+              totalLockedLpAmountRaw: lockAudit.totalLockedLpAmountRaw,
+              locks: lockAudit.locks,
+              errors: lockAudit.errors
+            },
             controlVerdict: 'UNKNOWN',
-            controlReason: 'Largest LP holders are observed, but no audited LP-lock program or burn-recipient classification has established withdrawal restrictions'
+            controlReason: 'Lock-state candidates are decoded using a provisional legacy-IDL schema. The account layout has not been verified against a live account, and the shared escrow LP balance and Fee Key NFT ownership are not yet cross-checked.'
           };
         }
       } catch (lpError) {
