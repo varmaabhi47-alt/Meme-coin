@@ -322,7 +322,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
   const cachedAudit = holderAuditCache.get(tokenAddress);
   if (cachedAudit && Date.now() - cachedAudit.ts < 900000) return cachedAudit.value;
   const endpoints = getSolanaRpcEndpoints();
-  const rpc = (method, params, options = {}) => rpcGuard.rpc(endpoints, method, params, { credits: 1, cacheKey: options?.cache === false ? null : 'solana:' + method + ':' + JSON.stringify(params) });
+  const rpc = (method, params, options = {}) => rpcGuard.rpc(endpoints, method, params, { credits: Number.isFinite(options?.credits) ? options.credits : 1, cacheKey: options?.cache === false ? null : 'solana:' + method + ':' + JSON.stringify(params) });
   try {
     const [largest, supply, mintInfo] = await Promise.all([
       rpc('getTokenLargestAccounts', [tokenAddress, { commitment: 'confirmed' }], 1),
@@ -424,7 +424,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                 { dataSize: 256 },
                 { memcmp: { offset: 64, bytes: pairAddress } }
               ]
-            }], { cache: false });
+            }], { cache: false, credits: 10 });
             lockAudit = buildRaydiumCpLockEvidence({
               programAccounts: lockAccounts,
               poolAddress: pairAddress,
