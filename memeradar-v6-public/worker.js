@@ -1,5 +1,6 @@
 import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
 import { aggregateEvidence, makeEvidence, normalizeDexPairs, assessHolderConcentration, REQUIRED_COIN_CHECKS } from "../coin-intelligence.mjs";
+import { reconstructSolSwap } from "../swap-reconstruction.mjs";
 
 const DASHBOARD_ORIGIN = "https://memeradar-v4.pages.dev";
 const CORS = {
@@ -212,6 +213,75 @@ async function rpcCall(rpcUrl, method, params) {
   const body = await response.json();
   if (body?.error || !body?.result) throw new Error(String(body?.error?.message || "rpc_result_unavailable"));
   return body.result;
+}
+
+async function collectRecentSwaps(env,mint,pairAddress,rpcUrl,observedAt) {
+  if(!pairAddress||!rpcUrl)return {scanned:0,stored:0,rows:[]};
+  const signatures=await rpcCall(rpcUrl,"getSignaturesForAddress",[pairAddress,{commitment:"finalized",limit:10}]);
+  let scanned=0,stored=0;
+  for(const entry of Array.isArray(signatures)?signatures:[]) {
+    if(!entry?.signature||entry.err)continue;
+    const seen=await env.DB.prepare("SELECT 1 AS seen FROM coin_trade_events WHERE mint=? AND signature=? LIMIT 1").bind(mint,entry.signature).first();
+    if(seen)continue;
+    const tx=await rpcCall(rpcUrl,"getTransaction",[entry.signature,{encoding:"jsonParsed",commitment:"finalized",maxSupportedTransactionVersion:0}]);
+    scanned++;
+    const owners=new Set();
+    for(const balance of [...(tx?.meta?.preTokenBalances||[]),...(tx?.meta?.postTokenBalances||[])]) {
+      if(balance?.mint===mint&&balance?.owner)owners.add(String(balance.owner));
+    }
+    for(const wallet of owners) {
+      const reconstructed=reconstructSolSwap({...tx,signature:entry.signature},wallet);
+      const swap=reconstructed.swap;
+      if(!swap||swap.mint!==mint)continue;
+      const result=await env.DB.prepare("INSERT OR IGNORE INTO coin_trade_events(mint,signature,wallet,side,token_amount,sol_amount,slot,block_time,observed_at,source) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(mint,entry.signature,wallet,swap.side,swap.tokenAmount,swap.solAmount,swap.slot||tx.slot||null,swap.blockTime||tx.blockTime||null,observedAt,"Solana finalized RPC / reconstructSolSwap").run();
+      stored+=Number(result.meta?.changes||0);
+    }
+  }
+  const rows=await env.DB.prepare("SELECT mint,signature,wallet,side,token_amount,sol_amount,slot,block_time,observed_at,source FROM coin_trade_events WHERE mint=? ORDER BY block_time DESC LIMIT 500").bind(mint).all();
+  return {scanned,stored,rows:rows.results||[]};
+}
+
+function summarizeObservedPnl(rows) {
+  const wallets=new Map();
+  for(const row of [...rows].sort((a,b)=>(Number(a.block_time)||0)-(Number(b.block_time)||0))) {
+    const wallet=String(row.wallet||"");if(!wallet)continue;
+    const state=wallets.get(wallet)||{lots:[],realizedPnlSol:0,closedTrades:0,buys:0,sells:0};
+    const tokens=Number(row.token_amount),sol=Number(row.sol_amount);
+    if(!(tokens>0&&sol>0))continue;
+    if(row.side==="BUY"){state.lots.push({tokens,costSol:sol});state.buys++;}
+    else if(row.side==="SELL"){
+      state.sells++;let remaining=tokens,cost=0;
+      while(remaining>1e-12&&state.lots.length){
+        const lot=state.lots[0],take=Math.min(remaining,lot.tokens),fraction=take/lot.tokens;
+        cost+=lot.costSol*fraction;lot.tokens-=take;lot.costSol-=lot.costSol*fraction;remaining-=take;
+        if(lot.tokens<=1e-12)state.lots.shift();
+      }
+      if(remaining<=1e-9){state.realizedPnlSol+=sol-cost;state.closedTrades++;}
+    }
+    wallets.set(wallet,state);
+  }
+  const out=[...wallets.entries()].map(([wallet,x])=>({wallet,realizedPnlSol:Number(x.realizedPnlSol.toFixed(9)),closedTrades:x.closedTrades,buys:x.buys,sells:x.sells,openTokenLots:x.lots.length}));
+  return {walletsObserved:out.length,closedTrades:out.reduce((n,x)=>n+x.closedTrades,0),buyers:out.filter(x=>x.buys>0).length,sellers:out.filter(x=>x.sells>0).length,netRealizedPnlSol:Number(out.reduce((n,x)=>n+x.realizedPnlSol,0).toFixed(9)),wallets:out.slice(0,30)};
+}
+
+function analyzeObservedTradePatterns(rows,launchSlot=null) {
+  const buys=rows.filter(x=>x.side==="BUY"),sells=rows.filter(x=>x.side==="SELL");
+  const bySlot=new Map();
+  for(const row of buys){const slot=Number(row.slot);if(!Number.isFinite(slot))continue;const set=bySlot.get(slot)||new Set();set.add(row.wallet);bySlot.set(slot,set);}
+  const sameSlot=[...bySlot.entries()].filter(([,wallets])=>wallets.size>=2).map(([slot,wallets])=>({slot,wallets:wallets.size}));
+  const early=Number.isFinite(Number(launchSlot))?buys.filter(x=>Number(x.slot)>=Number(launchSlot)&&Number(x.slot)<=Number(launchSlot)+5):[];
+  const roundTrips=[];
+  const byWallet=new Map();
+  for(const row of rows){const list=byWallet.get(row.wallet)||[];list.push(row);byWallet.set(row.wallet,list);}
+  for(const [wallet,list] of byWallet) {
+    const ordered=list.slice().sort((a,b)=>(Number(a.block_time)||0)-(Number(b.block_time)||0));
+    for(let i=0;i<ordered.length;i++)if(ordered[i].side==="BUY") {
+      const next=ordered.slice(i+1).find(x=>x.side==="SELL"&&Number(x.block_time)-Number(ordered[i].block_time)<=60);
+      if(next)roundTrips.push({wallet,buySignature:ordered[i].signature,sellSignature:next.signature,seconds:Number(next.block_time)-Number(ordered[i].block_time)});
+    }
+  }
+  return {sameSlotBuyClusters:sameSlot,earlyBuyCount:early.length,earlyBuyers:[...new Set(early.map(x=>x.wallet))].length,rapidRoundTrips:roundTrips.slice(0,30),sampledBuys:buys.length,sampledSells:sells.length};
 }
 
 /** Coin-first report. Unsupported analyses are explicitly unresolved, not guessed. */
