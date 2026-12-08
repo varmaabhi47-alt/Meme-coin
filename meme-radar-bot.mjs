@@ -421,9 +421,10 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             }
             const positionCustodyChecks = [];
             const feeKeyChecks = [];
-            if (lockAudit.supported && lockAccounts && lockAudit.locks.length <= 8) {
+            const locksToInspect = lockAudit.locks.slice(0, 8);
+            if (lockAudit.supported && lockAccounts && locksToInspect.length > 0) {
               try {
-                const feeKeyResponses = await Promise.all(lockAudit.locks.map(lock =>
+                const feeKeyResponses = await Promise.all(locksToInspect.map(lock =>
                   rpc('getTokenLargestAccounts', [lock.feeNftMint, { commitment: 'confirmed' }], { cache: false })
                 ));
                 const feeKeyTokenAddresses = feeKeyResponses.map(response => response?.value?.[0]?.address || null);
@@ -431,7 +432,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                 if (sourceSlots.some(slot => !Number.isSafeInteger(Number(slot)) || Number(slot) <= 0)) {
                   throw new Error('CLMM Fee Key largest-account response did not include a valid RPC context slot');
                 }
-                const accountAddresses = [...new Set(lockAudit.locks.flatMap((lock, index) => [
+                const accountAddresses = [...new Set(locksToInspect.flatMap((lock, index) => [
                   lock.positionId, lock.lockedNftAccount, lock.feeNftMint, feeKeyTokenAddresses[index]
                 ]).filter(Boolean))];
                 const accountBatch = await rpc('getMultipleAccounts', [accountAddresses, {
@@ -439,7 +440,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                   minContextSlot: Math.max(...sourceSlots.map(Number))
                 }], { cache: false });
                 const accountMap = new Map(accountAddresses.map((address, index) => [address, accountBatch?.value?.[index] || null]));
-                const personalPositions = lockAudit.locks.map(lock => decodeRaydiumClmmPersonalPosition({
+                const personalPositions = locksToInspect.map(lock => decodeRaydiumClmmPersonalPosition({
                   row: { pubkey: lock.positionId, account: accountMap.get(lock.positionId) },
                   clmmProgramId: RAYDIUM_CLMM_PROGRAM_ID
                 }));
@@ -450,8 +451,8 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                   minContextSlot: Number(accountBatch?.context?.slot || Math.max(...sourceSlots.map(Number)))
                 }], { cache: false }) : { value: [] };
                 const mintMap = new Map(mintAddresses.map((address, index) => [address, mintBatch?.value?.[index] || null]));
-                for (let index = 0; index < lockAudit.locks.length; index++) {
-                  const lock = lockAudit.locks[index];
+                for (let index = 0; index < locksToInspect.length; index++) {
+                  const lock = locksToInspect[index];
                   const personalPosition = personalPositions[index];
                   const lockedNftAccount = accountMap.get(lock.lockedNftAccount);
                   const positionMintAccount = personalPosition.supported ? mintMap.get(personalPosition.nftMint) : null;
@@ -525,7 +526,8 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
               status: 'OBSERVED', dex: 'Raydium CLMM', poolAddress: pairAddress,
               tokenMints: [token0Mint, token1Mint], rpcSlot: poolAudit.slot,
               lockStateScan: { supported: lockAudit.supported, slot: lockAudit.slot, lockCount: lockAudit.locks.length,
-                locks: lockAudit.locks, errors: lockAudit.errors },
+                locks: lockAudit.locks, inspectedCount: positionCustodyChecks.length,
+                truncated: lockAudit.locks.length > positionCustodyChecks.length, errors: lockAudit.errors },
               positionCustodyChecks: lockAudit.positionCustodyChecks || [],
               feeKeyChecks: lockAudit.feeKeyChecks || [],
               controlVerdict: 'UNKNOWN', controlReason: 'Even verified position-NFT custody and Fee Key ownership do not prove the program-level no-withdrawal invariant or that every pool position is locked'
