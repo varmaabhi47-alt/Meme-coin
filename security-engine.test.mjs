@@ -235,3 +235,36 @@ test('explicit low-risk Token-2022 metadata extensions may pass', () => {
   });
   assert.equal(result.evidence.find(x => x.check === 'token-2022-extensions').status, 'PASS');
 });
+
+
+test('positive DEX liquidity is recorded but does not prove LP control', async () => {
+  const { buildLiquiditySecurityEvidence } = await import('./security-engine.mjs');
+  const result = buildLiquiditySecurityEvidence({
+    pair: { chainId: 'solana', pairAddress: 'Pool111', liquidity: { usd: 125000 } },
+    observedAt: new Date(NOW).toISOString(),
+    now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'pool-liquidity-observation').status, 'PASS');
+  assert.equal(result.evidence.find(x => x.check === 'lp-control').status, 'UNKNOWN');
+});
+
+test('missing pair identity or liquidity cannot create a positive observation', async () => {
+  const { buildLiquiditySecurityEvidence } = await import('./security-engine.mjs');
+  const result = buildLiquiditySecurityEvidence({
+    pair: { chainId: 'solana', liquidity: { usd: 50000 } },
+    observedAt: new Date(NOW).toISOString(),
+    now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'pool-liquidity-observation').status, 'UNKNOWN');
+  assert.equal(result.evidence.find(x => x.check === 'lp-control').status, 'UNKNOWN');
+});
+
+test('zero observed pool liquidity is an explicit negative observation', async () => {
+  const { buildLiquiditySecurityEvidence } = await import('./security-engine.mjs');
+  const result = buildLiquiditySecurityEvidence({
+    pair: { chainId: 'solana', pairAddress: 'Pool111', liquidity: { usd: 0 } },
+    observedAt: new Date(NOW).toISOString(),
+    now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'pool-liquidity-observation').status, 'FAIL');
+});
