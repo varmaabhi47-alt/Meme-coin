@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { PublicKey } from '@solana/web3.js';
 import { createSecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
@@ -373,7 +372,16 @@ test('Raydium CPMM lock control requires common-slot escrow reconciliation and o
     RAYDIUM_LP_LOCK_PROGRAM_ID,
     RAYDIUM_LP_LOCK_AUTHORITY_ID
   } = await import('./security-engine.mjs');
-  const key = fill => new PublicKey(Buffer.alloc(32, fill)).toBase58();
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  const bytesFor = fill => Buffer.alloc(32, fill);
+  const key = fill => {
+    const bytes = bytesFor(fill);
+    let value = 0n;
+    for (const byte of bytes) value = (value << 8n) + BigInt(byte);
+    let encoded = '';
+    while (value > 0n) { const remainder = Number(value % 58n); encoded = alphabet[remainder] + encoded; value /= 58n; }
+    return encoded;
+  };
   const poolAddress = key(1);
   const lpMint = key(2);
   const feeNftMint = key(3);
@@ -388,10 +396,10 @@ test('Raydium CPMM lock control requires common-slot escrow reconciliation and o
   state.writeBigUInt64LE(0n, 24);
   state.writeBigUInt64LE(1000n, 32);
   state.writeBigUInt64LE(7n, 56);
-  new PublicKey(poolAddress).toBuffer().copy(state, 64);
-  new PublicKey(feeNftMint).toBuffer().copy(state, 96);
-  new PublicKey(lockedOwner).toBuffer().copy(state, 128);
-  new PublicKey(lpMint).toBuffer().copy(state, 160);
+  bytesFor(1).copy(state, 64);
+  bytesFor(3).copy(state, 96);
+  bytesFor(4).copy(state, 128);
+  bytesFor(2).copy(state, 160);
 
   const lockRow = {
     pubkey: lockAddress,
