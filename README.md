@@ -114,11 +114,29 @@ This is an initial end-to-end data path, not completion of every intelligence en
 
 DexScreener token profiles are discovery candidates, not a canonical on-chain launch event feed. A reliable independent launch-event feed still needs a verified program-event/webhook adapter and replay/backfill validation. No unknown check is counted as a pass.
 
-### New Worker configuration
+### New Worker configuration and launch-event webhook
 
-The public Worker needs the existing `HELIUS_RPC_URL` secret. Telegram alerting additionally requires Cloudflare Worker secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; do not share their values in chat or commit them. The deploy workflow applies the D1 migration before deploying and enables a five-minute Cron trigger. The scheduled job is bounded to five coin reports per run.
+The public Worker requires these Cloudflare Worker secrets:
+- `HELIUS_RPC_URL` — Helius Solana mainnet RPC URL.
+- `HELIUS_LAUNCH_WEBHOOK_SECRET` — a strong random value used as the Helius webhook Authorization header.
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — Telegram delivery credentials.
 
-The deploy workflow remains manual and must be run after PR #19 is reviewed/merged. The Worker is not production-updated merely because the Pages preview builds successfully.
+The current Cloudflare inventory showed **no secrets bound to `memeradar-v6-public`**. The guarded deploy workflow now checks all four names and will stop before deployment if any are missing. Add the values in Cloudflare Dashboard → Workers & Pages → `memeradar-v6-public` → Settings → Variables and Secrets. Never paste secret values into chat, source control or an issue.
+
+For independent on-chain launch/pool events, create a **separate Helius Enhanced webhook**:
+- Webhook URL: `https://memeradar-v6-public.varmaabhi47.workers.dev/webhook/launch`
+- Authorization header: the exact value stored in `HELIUS_LAUNCH_WEBHOOK_SECRET`.
+- Transaction types: `TOKEN_MINT`, `CREATE_POOL`, `ADD_LIQUIDITY`.
+- Monitored program addresses:
+  - Pump bonding curve: `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`
+  - PumpSwap AMM: `pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`
+  - Raydium AMM v4: `675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8`
+  - Raydium CLMM: `CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK`
+  - Raydium CPMM: `CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C`
+
+This launch webhook is separate from the existing wallet-SWAP webhook so it does not change the latter's filtering or ingestion. The Worker validates the Authorization header, event type, mint format and transaction signature, then deduplicates and stores launch events in D1. Event decoding coverage must still be validated against real Pump/Raydium webhook samples before calling discovery exhaustive. Helius documents enhanced webhooks, program-address monitoring and transaction-type filters here: https://github.com/helius-labs/core-ai/blob/main/helius-plugin/skills/build/references/webhooks.md. Pump's official docs identify the Pump and PumpSwap program lifecycle here: https://github.com/pump-fun/pump-public-docs.
+
+The deploy workflow applies the D1 migrations, configures a five-minute Cron trigger and deploys only after the four Worker secrets are present. It remains manual and must be run after PR #19 is merged. The Worker is not production-updated merely because the Pages preview builds successfully.
 
 ## Deployment status
 
