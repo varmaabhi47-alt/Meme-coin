@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createSecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
@@ -484,4 +485,43 @@ test('Raydium CPMM lock control requires common-slot escrow reconciliation and o
     accountBatch: { ...accountBatch, context: { slot: 12344 } }
   });
   assert.equal(staleSnapshot.status, 'UNKNOWN');
+});
+
+
+test('real Raydium CPMM mainnet fixture: CollectCpFees deltas reconcile with escrow reductions and claimed counter', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./test-fixtures/raydium-cpmm-live-lock.json', import.meta.url), 'utf8'));
+  const lock = fixture.lockState;
+  const escrow = fixture.escrow;
+  const transactions = fixture.collectCpFeesTransactions;
+
+  assert.equal(fixture.network, 'Solana mainnet-beta');
+  assert.equal(escrow.slot, lock.slot);
+  assert.equal(escrow.rawBalance, lock.lockedLpAmountRaw);
+  assert.equal(
+    (BigInt(lock.lockedLpAmountRaw) + BigInt(lock.unclaimedLpAmountRaw)).toString(),
+    escrow.rawBalance
+  );
+
+  const cumulativeClaimed = transactions.reduce((sum, tx) => sum + BigInt(tx.deltaAmountRaw), 0n);
+  assert.equal(cumulativeClaimed.toString(), lock.claimedLpAmountRaw);
+
+  for (const tx of transactions) {
+    const escrowDecrease = BigInt(tx.escrowPreBalanceRaw) - BigInt(tx.escrowPostBalanceRaw);
+    assert.equal(escrowDecrease.toString(), tx.deltaAmountRaw);
+    assert.equal(tx.lockedAmountRaw, tx.escrowPreBalanceRaw);
+    assert.equal(tx.unclaimedAmountRaw, '0');
+  }
+
+  const earliestObservedEscrow = transactions.reduce((earliest, tx) =>
+    BigInt(tx.escrowPreBalanceRaw) > BigInt(earliest) ? tx.escrowPreBalanceRaw : earliest,
+  transactions[0].escrowPreBalanceRaw);
+  assert.equal(
+    (BigInt(lock.lockedLpAmountRaw) + BigInt(lock.claimedLpAmountRaw)).toString(),
+    earliestObservedEscrow
+  );
+
+  assert.equal(fixture.feeKeyMintSnapshot.supplyRaw, '1');
+  assert.equal(fixture.feeKeyMintSnapshot.decimals, 0);
+  assert.equal(fixture.feeKeyMintSnapshot.currentHolderVerified, false);
+  assert.ok(fixture.limitations.some(item => item.includes('unclaimed')));
 });
