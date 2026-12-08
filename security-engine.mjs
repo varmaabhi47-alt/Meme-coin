@@ -46,10 +46,10 @@ export function createSecurityEvidence({
   if (status === 'PASS' && (!sourceName || !timestampValid || !ref)) {
     finalStatus = 'UNKNOWN';
     finalReason = 'PASS rejected: source, valid observation time and evidence reference are required';
-  } else if (status === 'FAIL' && (!sourceName || !timestampValid)) {
+  } else if (status === 'FAIL' && (!sourceName || !timestampValid || !ref)) {
     // A provider error cannot be represented as an observed security failure.
     finalStatus = 'UNKNOWN';
-    finalReason = 'FAIL rejected: source and valid observation time are required';
+    finalReason = 'FAIL rejected: source, valid observation time and evidence reference are required';
   } else if (status === 'STALE' && !finalReason) {
     finalReason = 'Evidence is stale';
   } else if (status === 'UNKNOWN' && !finalReason) {
@@ -98,7 +98,20 @@ export function evaluateSecurityEvidence(checks = [], requiredChecks = [], optio
   }
 
   const missing = required.filter(name => !byName.has(name));
-  const normalized = rows.filter(row => row && SECURITY_STATUSES.includes(row.status));
+  const normalized = [];
+  for (const row of rows) {
+    if (!row || typeof row.check !== 'string' || !row.check.trim()) continue;
+    try {
+      normalized.push(createSecurityEvidence({ ...row, now: options.now }));
+    } catch {
+      normalized.push(createSecurityEvidence({
+        check: row.check,
+        status: 'UNKNOWN',
+        reason: 'Malformed security evidence record',
+        now: options.now
+      }));
+    }
+  }
   for (const name of missing) {
     normalized.push(createSecurityEvidence({
       check: name,
