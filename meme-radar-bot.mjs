@@ -13,8 +13,9 @@
  */
 
 import fs from 'node:fs/promises';
+import { PublicKey } from '@solana/web3.js';
 import { scoreCandidate, calculatePaperBuy, calculatePaperSell, detectBasicMarketWarnings, calculateTopHolderConcentration, analyzeCreatorSignals, summarizeCrossTokenClusters, evaluateDiscoveryPrefilter, calculateJupiterQuoteExit, analyzeNarrativeFootprint, summarizePaperLearning, evaluateSolanaHardSecurityGates } from './meme-radar-v5-intelligence.mjs';
-import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
+import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, buildRaydiumCpmmPoolEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 import { evaluatePositionRisk, calculatePositionSize, checkCircuitBreakers, parseTelegramCommand, makeStateLock } from './meme-radar-v5-risk-engine.mjs';
 import { RpcCreditGuard, SolanaEventListener, extractMintsFromTransaction, extractWalletTokenBuys, createSmartMoneyConfluence, computeEdgeProof } from './path2-runtime.mjs';
 import { PaperExecutionAdapter, SolanaLiveExecutionAdapter } from './execution-adapter.mjs';
@@ -372,6 +373,66 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     creatorSignals.tokenProgramId=tokenProgramId;
     creatorSignals.tokenExtensions=tokenExtensions;
     creatorSignals.securityEvidence=mintSecurity.evidence;
+    creatorSignals.lpPoolAudit = { status: 'UNKNOWN', reason: 'Pool adapter has not verified this DEX/pool layout' };
+    if (pairAddress) {
+      try {
+        const poolAccount = await rpc('getAccountInfo', [pairAddress, { encoding: 'base64', commitment: 'confirmed' }]);
+        const poolAudit = buildRaydiumCpmmPoolEvidence({
+          poolAccount: { ...poolAccount, pubkey: pairAddress },
+          tokenMint: tokenAddress,
+          observedAt: new Date().toISOString()
+        });
+        creatorSignals.securityEvidence.push(...poolAudit.evidence);
+        if (poolAudit.supported) {
+          const lpMint = new PublicKey(Buffer.from(poolAudit.lpMintBytesBase64, 'base64')).toBase58();
+          const token0Mint = new PublicKey(Buffer.from(poolAudit.token0MintBytesBase64, 'base64')).toBase58();
+          const token1Mint = new PublicKey(Buffer.from(poolAudit.token1MintBytesBase64, 'base64')).toBase58();
+          if (![token0Mint, token1Mint].includes(tokenAddress)) {
+            throw new Error('Verified Raydium CPMM pool does not contain the audited token mint');
+          }
+          const [lpSupply, lpLargest] = await Promise.all([
+            rpc('getTokenSupply', [lpMint, { commitment: 'confirmed' }]),
+            rpc('getTokenLargestAccounts', [lpMint, { commitment: 'confirmed' }])
+          ]);
+          const lpAccounts = lpLargest?.value || [];
+          const lpOwnerResponse = lpAccounts.length
+            ? await rpc('getMultipleAccounts', [lpAccounts.map(x => x.address), { encoding: 'jsonParsed', commitment: 'confirmed' }])
+            : { value: [] };
+          if (!Array.isArray(lpOwnerResponse?.value) || lpOwnerResponse.value.length !== lpAccounts.length) {
+            throw new Error('LP largest-account owner lookup was incomplete');
+          }
+          const totalRaw = BigInt(lpSupply?.value?.amount || '0');
+          const topRows = lpAccounts.map((row, index) => ({
+            tokenAccount: row.address,
+            owner: lpOwnerResponse.value[index]?.data?.parsed?.info?.owner || null,
+            amountRaw: String(row.amount || '0'),
+            shareOfMintSupplyPct: totalRaw > 0n
+              ? Number((BigInt(row.amount || '0') * 1_000_000n) / totalRaw) / 10_000
+              : null
+          }));
+          if (topRows.some(row => !row.owner) || totalRaw <= 0n) {
+            throw new Error('LP supply or one or more LP token-account owners are unavailable');
+          }
+          creatorSignals.lpPoolAudit = {
+            status: 'OBSERVED',
+            dex: 'Raydium CPMM',
+            poolAddress: pairAddress,
+            lpMint,
+            tokenMints: [token0Mint, token1Mint],
+            rpcSlot: poolAudit.slot,
+            lpMintSupplyRaw: String(totalRaw),
+            largestHolderCount: topRows.length,
+            topHolderSharePct: Number(topRows.reduce((sum, row) => sum + (row.shareOfMintSupplyPct || 0), 0).toFixed(4)),
+            topHolders: topRows,
+            controlVerdict: 'UNKNOWN',
+            controlReason: 'Largest LP holders are observed, but no audited LP-lock program or burn-recipient classification has established withdrawal restrictions'
+          };
+        }
+      } catch (lpError) {
+        creatorSignals.lpPoolAudit = { status: 'UNKNOWN', reason: String(lpError?.message || lpError) };
+        console.warn('LP_POOL_AUDIT_UNKNOWN pool=' + pairAddress + ' reason=' + creatorSignals.lpPoolAudit.reason);
+      }
+    }
     const currentObservation = { token: tokenAddress, creatorSignals };
     const relatedClusters = summarizeCrossTokenClusters([...priorRows, currentObservation])
       .filter(cluster => cluster.tokens.includes(tokenAddress));
