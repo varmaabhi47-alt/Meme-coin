@@ -110,9 +110,11 @@ async function inspectLock(row, lockScanSlot, authority) {
         CLMM_PROGRAM_ID
       )[0].toBase58()
     : null;
-  const custody = !personalPosition.supported
-    ? { status: 'UNKNOWN', reason: personalPosition.reason }
-    : expectedPosition !== state.positionId
+  const custody = !poolAudit.verified
+    ? { status: 'UNKNOWN', reason: 'Referenced pool account failed the canonical CLMM owner/layout check' }
+    : !personalPosition.supported
+      ? { status: 'UNKNOWN', reason: personalPosition.reason }
+      : expectedPosition !== state.positionId
       ? { status: 'FAIL', reason: 'Personal-position account address does not match the canonical CLMM position PDA derived from its NFT mint' }
       : verifyRaydiumClmmPositionCustody({
           lockState: decoded,
