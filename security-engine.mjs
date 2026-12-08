@@ -542,9 +542,13 @@ export function buildRaydiumCpLockControlEvidence({
     batchSlotValid
   );
   const escrowBalanceRaw = escrow?.amountRaw ?? null;
-  const deltaVsLockedOnlyRaw = escrowBalanceRaw === null
+  const delta = (parts) => escrowBalanceRaw === null
     ? null
-    : (BigInt(escrowBalanceRaw) - BigInt(totalLocked)).toString();
+    : (BigInt(escrowBalanceRaw) - parts.reduce((sum, part) => sum + BigInt(part), 0n)).toString();
+  const deltaVsLockedOnlyRaw = delta([totalLocked]);
+  const deltaVsLockedPlusUnclaimedRaw = delta([totalLocked, totalUnclaimed]);
+  const deltaVsLockedPlusClaimedRaw = delta([totalLocked, totalClaimed]);
+  const deltaVsAllCountersRaw = delta([totalLocked, totalClaimed, totalUnclaimed]);
   const reconciliation = {
     status: 'UNKNOWN',
     escrowBalanceRaw,
@@ -552,7 +556,10 @@ export function buildRaydiumCpLockControlEvidence({
     claimedLpAmountRaw: String(totalClaimed),
     unclaimedLpAmountRaw: String(totalUnclaimed),
     deltaVsLockedOnlyRaw,
-    reason: 'The published state includes claimed and unclaimed LP-fee counters, but the authoritative equation relating those counters to the shared escrow balance has not been verified against deployed program logic and a live account/transaction fixture'
+    deltaVsLockedPlusUnclaimedRaw,
+    deltaVsLockedPlusClaimedRaw,
+    deltaVsAllCountersRaw,
+    reason: 'Candidate balance equations are diagnostic comparisons only. The authoritative equation relating the published counters to the shared escrow balance has not been verified against deployed program logic and a live account/transaction fixture'
   };
   const reason = observationsComplete
     ? 'The lock states, escrow ATA identity and Fee Key NFTs were validated in a common RPC snapshot. The raw escrow balance and all LP-fee counters were recorded, but their accounting equation is not yet proven; LP control remains UNKNOWN'
