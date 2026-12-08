@@ -199,3 +199,39 @@ test('cached mint evidence becomes STALE after its five-minute freshness window'
   assert.equal(aggregate.verdict, 'UNKNOWN');
   assert.ok(aggregate.unresolvedChecks.every(row => row.status === 'STALE'));
 });
+
+test('unclassified Token-2022 extensions remain UNKNOWN', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.TOKEN_2022, {
+      mintAuthority: null, freezeAuthority: null,
+      extensions: [{ extension: 'newUnknownExtension' }]
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'token-2022-extensions').status, 'UNKNOWN');
+});
+
+test('Token-2022 transfer-fee controls require rejection/review', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.TOKEN_2022, {
+      mintAuthority: null, freezeAuthority: null,
+      extensions: [{ extension: 'transferFeeConfig' }]
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'token-2022-extensions').status, 'FAIL');
+});
+
+test('explicit low-risk Token-2022 metadata extensions may pass', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.TOKEN_2022, {
+      mintAuthority: null, freezeAuthority: null,
+      extensions: [{ extension: 'metadataPointer' }, { extension: 'tokenMetadata' }]
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'token-2022-extensions').status, 'PASS');
+});
