@@ -98,3 +98,69 @@ export const RAYDIUM_CLMM_LOCK_LAYOUT = Object.freeze({
     recentEpoch: 169
   })
 });
+
+const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+
+/**
+ * Verify that the original CLMM position NFT is actually held by the
+ * Burn & Earn program-authority token account. Inputs must be independently
+ * fetched from RPC; the caller must derive expectedAuthority from the
+ * documented "program_authority_seed" PDA and validate the personal-position
+ * account against the CLMM program/layout before calling this helper.
+ */
+export function verifyRaydiumClmmPositionCustody({
+  lockState,
+  tokenAccountRow,
+  personalPosition,
+  expectedAuthority,
+  clmmProgramId
+} = {}) {
+  const info = tokenAccountRow?.account?.data?.parsed?.info;
+  const tokenProgram = tokenAccountRow?.account?.owner;
+  if (!lockState?.supported || !lockState?.state) {
+    return { status: 'UNKNOWN', reason: 'A validated CLMM lock-state is required' };
+  }
+  if (![SPL_TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].includes(tokenProgram)) {
+    return { status: 'UNKNOWN', reason: 'Position NFT token account uses an unsupported token program' };
+  }
+  if (!info || typeof info !== 'object') {
+    return { status: 'UNKNOWN', reason: 'Position NFT token account is not jsonParsed' };
+  }
+  if (String(tokenAccountRow.pubkey || '') !== lockState.state.lockedNftAccount) {
+    return { status: 'FAIL', reason: 'Fetched token account address does not match locked_nft_account in lock state' };
+  }
+  if (String(info.owner || '') !== String(expectedAuthority || '') || !expectedAuthority) {
+    return { status: 'FAIL', reason: 'Position NFT token account is not controlled by the canonical lock authority PDA' };
+  }
+  const expectedMint = String(personalPosition?.nftMint || '');
+  if (!expectedMint || String(info.mint || '') !== expectedMint) {
+    return { status: 'FAIL', reason: 'Position NFT mint does not match the CLMM personal-position NFT mint' };
+  }
+  if (String(personalPosition?.poolId || '') !== lockState.state.poolId ||
+      String(personalPosition?.address || '') !== lockState.state.positionId) {
+    return { status: 'FAIL', reason: 'CLMM personal-position account does not match the lock-state pool/position references' };
+  }
+  if (clmmProgramId && String(personalPosition?.programOwner || '') !== String(clmmProgramId)) {
+    return { status: 'FAIL', reason: 'Personal-position account is not owned by the expected CLMM program' };
+  }
+  const amount = info.tokenAmount?.amount;
+  if (amount !== '1' && amount !== 1) {
+    return { status: 'FAIL', reason: 'Locked position NFT token account does not hold exactly one NFT' };
+  }
+  if (!['initialized', 'frozen'].includes(String(info.state || '').toLowerCase())) {
+    return { status: 'UNKNOWN', reason: 'Position NFT token account state is not recognized as initialized or frozen' };
+  }
+  return {
+    status: 'PASS',
+    reason: 'The referenced position NFT is present in the lock-state token account under the canonical lock authority; this verifies custody, not pool-wide liquidity safety',
+    evidence: {
+      tokenAccount: String(tokenAccountRow.pubkey),
+      positionNftMint: expectedMint,
+      authority: String(expectedAuthority),
+      tokenProgram,
+      amount: '1',
+      tokenAccountState: String(info.state).toLowerCase()
+    }
+  };
+}
