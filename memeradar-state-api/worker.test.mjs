@@ -6,7 +6,7 @@ function mockDb(){
  let row={id:'main',payload:JSON.stringify({cashUsd:100,startingBankroll:100,openPositions:[],closedTrades:[],cooldowns:{},decisionLog:[]}),version:9,updated_at:'2026-11-25T09:00:00.000Z'};
  const buys=new Set();
  return {get row(){return row;},prepare(sql){let args=[];return{bind(...values){args=values;return this;},async first(){
-   if(sql.includes('SELECT payload, version, updated_at'))return row;
+   if(sql.includes('SELECT payload, version, updated_at')||sql.includes('SELECT payload,version,updated_at'))return row;
    if(sql.includes('SELECT version,updated_at'))return{version:row.version,updated_at:row.updated_at};
    if(sql.includes('SELECT COUNT(DISTINCT wallet)'))return{wallets:2,latest:Date.now()};
    return null;
@@ -34,4 +34,25 @@ test('Helius webhook requires configured auth header and accepts only allowliste
  const rejectedTime=await worker.fetch(new Request('https://worker.test/webhook/helius',{method:'POST',headers:{Authorization:'Bearer webhook-secret','Content-Type':'application/json'},body:JSON.stringify(missingTime)}),env);
  assert.equal(rejectedTime.status,200);const timeResult=await rejectedTime.json();assert.equal(timeResult.stored,0);assert.equal(timeResult.invalidTimestamp,1);
  const accepted=await worker.fetch(new Request('https://worker.test/webhook/helius',{method:'POST',headers:{Authorization:'Bearer webhook-secret','Content-Type':'application/json'},body:JSON.stringify(body)}),env);assert.equal(accepted.status,200);assert.equal((await accepted.json()).stored,1);
+});
+
+
+test('legacy /public-state portfolio reads require bearer authentication',async()=>{
+ const DB=mockDb(),env={DB,BOT_SYNC_SECRET:'secret'};
+ const denied=await worker.fetch(new Request('https://worker.test/public-state'),env);
+ assert.equal(denied.status,401);
+ assert.equal((await denied.json()).error,'unauthorized');
+ const allowed=await worker.fetch(new Request('https://worker.test/public-state',{headers:{Authorization:'Bearer secret'}}),env);
+ assert.equal(allowed.status,200);
+ const body=await allowed.json();
+ assert.equal(body.ok,true);
+ assert.equal(body.portfolio.cashUsd,100);
+});
+
+test('state API health identifies trading as disabled',async()=>{
+ const response=await worker.fetch(new Request('https://worker.test/health'),{});
+ const body=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(body.trading,'disabled');
+ assert.equal(body.mode,'wallet-ingestion-and-read-only-intelligence');
 });

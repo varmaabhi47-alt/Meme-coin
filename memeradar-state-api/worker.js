@@ -11,7 +11,7 @@ const cors = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Cache-Control": "no-store"
 };
-const responseHeaders=request=>{const origin=request.headers.get("Origin")||"";const allowed=origin==="https://memeradar-v4.pages.dev"||origin.endsWith(".memeradar-v4.pages.dev");return {...cors,"Access-Control-Allow-Origin":allowed?origin:"https://memeradar-v4.pages.dev","Vary":"Origin"};};
+const responseHeaders=request=>{const origin=request.headers.get("Origin")||"";const allowed=origin==="https://memeradar-v4.pages.dev";return {...cors,"Access-Control-Allow-Origin":allowed?origin:"https://memeradar-v4.pages.dev","Vary":"Origin"};};
 const json=(body,status=200,request=null)=>Response.json(body,{status,headers:request?responseHeaders(request):cors});
 async function getConfluence(env,mint){
   const active=await env.DB.prepare("SELECT address,status,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
@@ -24,8 +24,11 @@ export default {
   async fetch(request,env){
     const url=new URL(request.url);
     if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
-    if(url.pathname==="/health"&&request.method==="GET")return json({service:"MEME.RADAR state API",status:"ok",storage:"Cloudflare D1",trading:"paper-only"});
+    if(url.pathname==="/health"&&request.method==="GET")return json({service:"MEME.RADAR state API",status:"ok",storage:"Cloudflare D1",mode:"wallet-ingestion-and-read-only-intelligence",trading:"disabled"});
     if(url.pathname==="/public-state"&&request.method==="GET"){
+      // Legacy browser portfolio reads are no longer part of the active V6 UI.
+      // Keep the compatibility route authenticated so old portfolio data is not public.
+      if(!authorized(request,env))return json({error:"unauthorized"},401,request);
       const row=await env.DB.prepare("SELECT payload,version,updated_at FROM portfolio_state WHERE id=?").bind("main").first();
       if(!row)return json({ok:true,portfolio:null,version:0,updated_at:null},200,request);
       let raw;try{raw=JSON.parse(row.payload);}catch{return json({error:"corrupt_state_json"},500,request);}
