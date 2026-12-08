@@ -49,7 +49,7 @@ async function rpc(method, params) {
   if (waitMs) await sleep(waitMs);
   lastRpcAt = Date.now();
   let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const response = await fetch(RPC_URL, {
         method: 'POST',
@@ -66,7 +66,7 @@ async function rpc(method, params) {
       return body.result;
     } catch (error) {
       lastError = error;
-      if (attempt < 2) await sleep(750 * (2 ** attempt));
+      if (attempt < 4) await sleep(1000 * (2 ** attempt));
     }
   }
   throw lastError || new Error('RPC request failed: ' + method);
@@ -287,42 +287,44 @@ async function inspectCandidate(candidate, suppliedLockScan = null) {
   ], ASSOCIATED_TOKEN_PROGRAM_ID);
 
   const feeKeyMints = [...new Set(lockAudit.locks.map(lock => lock.feeNftMint))];
-  const feeKeyResponses = {};
-  for (const mint of feeKeyMints) {
-    feeKeyResponses[mint] = await rpc('getTokenLargestAccounts', [mint, { commitment: 'confirmed' }]);
-  }
-  const candidateFeeKeyAccounts = Object.values(feeKeyResponses)
-    .flatMap(response => response?.value?.[0]?.address ? [response.value[0].address] : []);
+  // First capture the complete lock-state set, escrow ATA and Fee Key mint
+  // accounts. Fee Key holder enumeration is intentionally a separate optional
+  // pass: public RPCs can throttle getTokenLargestAccounts after a large scan.
   const accountAddresses = [...new Set([
     escrowAddress.toBase58(),
     ...lockAudit.locks.map(lock => lock.address),
-    ...feeKeyMints,
-    ...candidateFeeKeyAccounts
+    ...feeKeyMints
   ])];
-  const sourceSlots = [lockScan?.context?.slot, ...Object.values(feeKeyResponses).map(response => response?.context?.slot)];
-  if (sourceSlots.some(slot => !Number.isSafeInteger(Number(slot)) || Number(slot) <= 0)) {
-    throw new Error('Lock scan or Fee Key largest-account response has no valid RPC context slot');
+  const lockScanSlot = Number(lockScan?.context?.slot);
+  if (!Number.isSafeInteger(lockScanSlot) || lockScanSlot <= 0) {
+    throw new Error('Lock scan has no valid RPC context slot');
   }
-  const minContextSlot = Math.max(...sourceSlots.map(Number));
+  await sleep(5000);
   const accountBatch = await rpc('getMultipleAccounts', [accountAddresses, {
     encoding: 'jsonParsed',
     commitment: 'confirmed',
-    minContextSlot
+    minContextSlot: lockScanSlot
   }]);
   const controlAudit = buildRaydiumCpLockControlEvidence({
     lockAudit,
     accountBatch,
     accountAddresses,
     escrowAddress: escrowAddress.toBase58(),
-    feeKeyLargestAccounts: feeKeyResponses,
+    feeKeyLargestAccounts: {},
     source: RPC_SOURCE + ' + Raydium published account constraints',
     observedAt: new Date().toISOString()
   });
-  const transactions = await collectTransactions(
-    lockAudit.locks.map(lock => lock.address),
-    escrowAddress.toBase58(),
-    lpMint
-  );
+  let transactions = [];
+  let transactionLookupError = null;
+  try {
+    transactions = await collectTransactions(
+      lockAudit.locks.map(lock => lock.address),
+      escrowAddress.toBase58(),
+      lpMint
+    );
+  } catch (error) {
+    transactionLookupError = String(error?.message || error);
+  }
   return {
     status: 'LIVE_FIXTURE_CAPTURED',
     candidate,
@@ -341,7 +343,9 @@ async function inspectCandidate(candidate, suppliedLockScan = null) {
     },
     poolAudit,
     lockAudit,
-    feeKeyLargestAccounts: feeKeyResponses,
+    feeKeyLargestAccounts: {},
+    feeKeyLookupStatus: 'deferred in this pass to preserve public RPC headroom; Fee Key mint accounts are included in the final snapshot',
+    transactionLookupError,
     finalAccountBatch: {
       slot: accountBatch.context?.slot ?? null,
       addresses: accountAddresses,
