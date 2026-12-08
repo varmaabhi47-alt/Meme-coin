@@ -347,7 +347,7 @@ export function buildRaydiumCpmmPoolEvidence({
   const ownerMatches = account?.owner === RAYDIUM_CPMM_PROGRAM_ID;
   const discriminatorMatches = Boolean(data && data.length >= 381 &&
     data.subarray(0, 8).equals(RAYDIUM_CPMM_POOL_DISCRIMINATOR));
-  const common = { source, observedAt, evidenceRef: ref, now };
+  const common = { source, observedAt, evidenceRef: ref, maxAgeMs: 2 * 60_000, now };
   if (!ownerMatches || !discriminatorMatches || !slotValid) {
     const reason = !ownerMatches ? 'Pool account owner is not the canonical Raydium CPMM program' :
       !discriminatorMatches ? 'Pool account data does not match the documented Raydium CPMM PoolState discriminator/layout' :
@@ -368,8 +368,6 @@ export function buildRaydiumCpmmPoolEvidence({
   const token0MintBytes = data.subarray(168, 200);
   const token1MintBytes = data.subarray(200, 232);
   const toB64 = bytes => bytes.toString('base64');
-  const tokenMatches = [token0MintBytes, token1MintBytes]
-    .some(bytes => bytes.equals(Buffer.from(String(tokenMint || ''), 'base64'))); // replaced by caller-validated address check below
   return {
     supported: true,
     poolProgram: account.owner,
@@ -377,8 +375,6 @@ export function buildRaydiumCpmmPoolEvidence({
     lpMintBytesBase64: toB64(lpMintBytes),
     token0MintBytesBase64: toB64(token0MintBytes),
     token1MintBytesBase64: toB64(token1MintBytes),
-    tokenMint,
-    tokenMatches,
     evidence: [
       createSecurityEvidence({
         check: 'pool-program-identity', status: 'PASS',
