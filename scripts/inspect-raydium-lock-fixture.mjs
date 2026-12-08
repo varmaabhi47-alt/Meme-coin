@@ -222,7 +222,7 @@ async function discoverCandidates() {
   return { candidates: candidates.slice(0, MAX_POOL_CANDIDATES), pages };
 }
 
-async function inspectCandidate(candidate) {
+async function inspectCandidate(candidate, suppliedLockScan = null) {
   const poolRpc = await rpc('getAccountInfo', [candidate.poolAddress, {
     encoding: 'base64',
     commitment: 'confirmed'
@@ -241,7 +241,7 @@ async function inspectCandidate(candidate) {
     return { status: 'API_LP_MINT_MISMATCH', candidate, lpMint, apiLpMint: candidate.apiLpMint, poolAudit };
   }
 
-  const lockScan = await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
+  const lockScan = suppliedLockScan || await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
     encoding: 'base64',
     commitment: 'confirmed',
     withContext: true,
@@ -353,6 +353,37 @@ async function inspectCandidate(candidate) {
   };
 }
 
+
+function groupGlobalLockScan(scan) {
+  const groups = new Map();
+  for (const row of scan?.value || []) {
+    const encoded = row?.account?.data?.[0];
+    if (typeof encoded !== 'string' || row?.account?.data?.[1] !== 'base64') continue;
+    const data = Buffer.from(encoded, 'base64');
+    if (data.length !== 256 || !data.subarray(0, 8).equals(LOCK_STATE_DISCRIMINATOR)) continue;
+    const poolAddress = encodeBase58(data.subarray(64, 96));
+    const lpMint = encodeBase58(data.subarray(160, 192));
+    const key = poolAddress + ':' + lpMint;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        candidate: {
+          poolAddress,
+          burnPercent: null,
+          programId: RAYDIUM_CPMM_PROGRAM_ID,
+          apiLpMint: lpMint,
+          mintA: null,
+          mintB: null,
+          tvl: null,
+          type: 'CPMM lock-state discovery'
+        },
+        rows: []
+      });
+    }
+    groups.get(key).rows.push(row);
+  }
+  return [...groups.values()].sort((a, b) => b.rows.length - a.rows.length);
+}
+
 function encodeBase58(bytes) {
   const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
   let value = 0n;
@@ -379,30 +410,74 @@ const output = {
 };
 
 try {
-  const discovery = await discoverCandidates();
-  output.candidateDiscovery = {
-    pagesRead: discovery.pages,
-    eligibleCpmmPoolsWithNonzeroBurnPercent: discovery.candidates.length,
-    candidates: discovery.candidates
-  };
-  for (const candidate of discovery.candidates) {
-    try {
-      const result = await inspectCandidate(candidate);
-      output.inspections.push(result);
-      if (result.status === 'LIVE_FIXTURE_CAPTURED') break;
-    } catch (error) {
-      output.inspections.push({
-        status: 'CANDIDATE_INSPECTION_ERROR',
-        candidate,
-        error: String(error?.message || error)
-      });
+  let globalScan = null;
+  try {
+    globalScan = await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
+      encoding: 'base64',
+      commitment: 'confirmed',
+      withContext: true,
+      filters: [
+        { dataSize: 256 },
+        { memcmp: { offset: 0, bytes: encodeBase58(LOCK_STATE_DISCRIMINATOR) } }
+      ]
+    }]);
+    const groups = groupGlobalLockScan(globalScan);
+    output.globalLockScan = {
+      slot: globalScan?.context?.slot ?? null,
+      matchingCpmmStateAccounts: (globalScan?.value || []).length,
+      distinctPoolLpPairs: groups.length
+    };
+    for (const group of groups.slice(0, MAX_POOL_CANDIDATES)) {
+      try {
+        const result = await inspectCandidate(group.candidate, {
+          context: globalScan.context,
+          value: group.rows
+        });
+        output.inspections.push(result);
+        if (result.status === 'LIVE_FIXTURE_CAPTURED') break;
+      } catch (error) {
+        output.inspections.push({
+          status: 'CANDIDATE_INSPECTION_ERROR',
+          candidate: group.candidate,
+          error: String(error?.message || error)
+        });
+      }
+    }
+  } catch (error) {
+    output.globalLockScan = {
+      status: 'GLOBAL_SCAN_FAILED',
+      error: String(error?.message || error)
+    };
+  }
+
+  if (!output.inspections.some(item => item.status === 'LIVE_FIXTURE_CAPTURED') &&
+      !(output.globalLockScan?.matchingCpmmStateAccounts > 0)) {
+    const discovery = await discoverCandidates();
+    output.candidateDiscovery = {
+      pagesRead: discovery.pages,
+      eligibleCpmmPoolsWithNonzeroBurnPercent: discovery.candidates.length,
+      candidates: discovery.candidates
+    };
+    for (const candidate of discovery.candidates) {
+      try {
+        const result = await inspectCandidate(candidate);
+        output.inspections.push(result);
+        if (result.status === 'LIVE_FIXTURE_CAPTURED') break;
+      } catch (error) {
+        output.inspections.push({
+          status: 'CANDIDATE_INSPECTION_ERROR',
+          candidate,
+          error: String(error?.message || error)
+        });
+      }
     }
   }
+
   output.status = output.inspections.some(item => item.status === 'LIVE_FIXTURE_CAPTURED')
     ? 'LIVE_FIXTURE_CAPTURED'
-    : output.candidateDiscovery.eligibleCpmmPoolsWithNonzeroBurnPercent
-      ? 'CANDIDATES_FOUND_BUT_NO_COMPLETE_FIXTURE'
-      : 'NO_ELIGIBLE_CPMM_BURN_EARN_POOL_FOUND_IN_SCANNED_PAGES';
+    : output.inspections.length
+      ? 'LOCK_STATE_CANDIDATES_FOUND_BUT_NO_COMPLETE_FIXTURE'
+      : 'NO_CPMM_LOCK_STATE_CANDIDATES_FOUND';
 } catch (error) {
   output.status = 'FIXTURE_COLLECTION_FAILED';
   output.error = String(error?.message || error);
