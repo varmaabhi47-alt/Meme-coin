@@ -89,7 +89,7 @@ A read-only GitHub Actions run on 2026-12-08 scanned the Raydium LP Lock program
 
 The raw JSON artifact is retained in GitHub Actions for 14 days. It contains public on-chain account observations; it does not contain RPC credentials. The collector spaces RPC requests at roughly 3.3 requests/second and performs no signing or transaction submission.
 
-Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
+Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. Enter a pool address to inspect that pool, or leave it blank for a bounded global sample. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
 
 ### Deployment status
 
