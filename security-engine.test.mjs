@@ -102,3 +102,82 @@ test('aggregate revalidates raw records and rejects untraceable PASS/FAIL claims
   ], ['mint-authority'], { now: NOW });
   assert.equal(malformed.verdict, 'UNKNOWN');
 });
+
+import { buildMintSecurityEvidence, SOLANA_TOKEN_PROGRAMS } from './security-engine.mjs';
+
+const mintFixture = (programId, info) => ({
+  context: { slot: 987654 },
+  value: {
+    owner: programId,
+    data: { parsed: { type: 'mint', info } }
+  }
+});
+
+test('revoked classic SPL authorities produce traceable PASS evidence', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'So11111111111111111111111111111111111111112',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.SPL_TOKEN, {
+      mintAuthority: null, freezeAuthority: null
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.length, 3);
+  assert.ok(result.evidence.every(item => item.status === 'PASS'));
+  assert.ok(result.evidence.every(item => item.evidenceRef.includes('slot:987654')));
+});
+
+test('active mint and freeze authorities are explicit FAIL evidence', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.SPL_TOKEN, {
+      mintAuthority: 'Authority11111111111111111111111111111111',
+      freezeAuthority: 'Freeze111111111111111111111111111111111'
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'mint-authority').status, 'FAIL');
+  assert.equal(result.evidence.find(x => x.check === 'freeze-authority').status, 'FAIL');
+});
+
+test('Token-2022 without parsed extension data remains UNKNOWN', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.TOKEN_2022, {
+      mintAuthority: null, freezeAuthority: null
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'token-2022-extensions').status, 'UNKNOWN');
+});
+
+test('privileged Token-2022 extensions produce explicit FAIL evidence', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.TOKEN_2022, {
+      mintAuthority: null, freezeAuthority: null,
+      extensions: [{ extension: 'permanentDelegate' }]
+    }),
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.evidence.find(x => x.check === 'token-2022-extensions').status, 'FAIL');
+});
+
+test('missing RPC context slot prevents an evidence PASS', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.SPL_TOKEN, {
+      mintAuthority: null, freezeAuthority: null
+    }),
+    observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.ok(result.evidence.every(item => item.status === 'UNKNOWN'));
+});
+
+test('unparsed or missing mint account remains UNKNOWN', () => {
+  const result = buildMintSecurityEvidence({
+    mintAddress: 'Mint111111111111111111111111111111111111111',
+    accountInfo: { context: { slot: 987654 }, value: null },
+    slot: 987654, observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.ok(result.evidence.every(item => item.status === 'UNKNOWN'));
+});
