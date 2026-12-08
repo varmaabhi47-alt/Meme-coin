@@ -5,8 +5,8 @@ import worker from "./worker.js";
 const MINT = "So11111111111111111111111111111111111111112";
 const SPL = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
-function req(path) {
-  return new Request(`https://api.example.test${path}`);
+function req(path, headers = {}) {
+  return new Request(`https://api.example.test${path}`, { headers });
 }
 function mintPayload({ mintAuthority = null, freezeAuthority = null } = {}) {
   return {
@@ -97,4 +97,49 @@ test("RPC JSON-RPC errors remain visible and fail closed", async t => {
   assert.equal(body.securityVerdict, "UNKNOWN");
   assert.equal(body.error, "solana_rpc_error");
   assert.equal(body.providerError.message, "provider unavailable");
+});
+
+
+test("public mint-security endpoint rejects browser origins outside the production dashboard", async () => {
+  const response = await worker.fetch(req(`/token-security?mint=${MINT}`, {
+    Origin: "https://attacker.example"
+  }), {});
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "origin_not_allowed");
+});
+
+test("public mint-security endpoint applies a per-client request budget", async () => {
+  const headers = { "CF-Connecting-IP": "192.0.2.55" };
+  for (let i = 0; i < 20; i++) {
+    const response = await worker.fetch(req(`/token-security?mint=${MINT}`, headers), {});
+    assert.equal(response.status, 503, "first 20 requests reach the explicit missing-RPC response");
+  }
+  const limited = await worker.fetch(req(`/token-security?mint=${MINT}`, headers), {});
+  const body = await limited.json();
+  assert.equal(limited.status, 429);
+  assert.equal(body.error, "token_security_rate_limited");
+  assert.equal(body.securityVerdict, "UNKNOWN");
+});
+
+test("successful mint-security observations are cached briefly per client, RPC and mint", async t => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => {
+    calls++;
+    return new Response(JSON.stringify(mintPayload()), {
+      status: 200, headers: { "Content-Type": "application/json" }
+    });
+  };
+  const headers = { "CF-Connecting-IP": "192.0.2.88" };
+  const env = { HELIUS_RPC_URL: "https://cache-test.example" };
+  const first = await worker.fetch(req(`/token-security?mint=${MINT}`, headers), env);
+  const second = await worker.fetch(req(`/token-security?mint=${MINT}`, headers), env);
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.equal(firstBody.securityVerdict, "UNKNOWN");
+  assert.equal(secondBody.cache, "HIT");
+  assert.equal(calls, 1);
 });
