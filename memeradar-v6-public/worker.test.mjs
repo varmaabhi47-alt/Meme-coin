@@ -166,3 +166,24 @@ test("launch webhook stores deduplicated token-mint events with transaction prov
   assert.ok(writes.some(x=>x.sql.includes("coin_launch_events")));
   assert.ok(writes.some(x=>x.sql.includes("coin_discovery_events")));
 });
+
+
+test("evidence history endpoint returns persisted report snapshots", async () => {
+  const DB={prepare(sql){return {bind(...args){return {all:async()=>({results:[{
+    observed_at:"2026-12-09T00:00:00.000Z",verdict:"INSUFFICIENT_EVIDENCE",
+    evidence_json:JSON.stringify({mint:MINT,verdict:"INSUFFICIENT_EVIDENCE",coverage:{unresolved:17}}),
+    source_status_json:JSON.stringify({dexScreener:"OK",solanaRpc:"PARTIAL"})
+  }]})};}};}};
+  const response=await worker.fetch(req("/evidence?mint="+MINT),{DB});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.count,1);
+  assert.equal(body.snapshots[0].evidence.verdict,"INSUFFICIENT_EVIDENCE");
+  assert.equal(body.snapshots[0].sourceStatus.dexScreener,"OK");
+});
+
+test("evidence history endpoint rejects malformed mint addresses", async () => {
+  const response=await worker.fetch(req("/evidence?mint=invalid"),{});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_solana_mint_address");
+});
