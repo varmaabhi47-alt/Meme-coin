@@ -8,6 +8,7 @@ import { PublicKey } from '@solana/web3.js';
 import {
   decodeRaydiumClmmLockState,
   verifyRaydiumClmmPositionCustody,
+  decodeRaydiumClmmPersonalPosition,
   RAYDIUM_CLMM_LOCK_LAYOUT
 } from './lib/raydium-clmm-lock.mjs';
 
@@ -36,38 +37,6 @@ function base58(bytes) {
   let zeros = 0;
   while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
   return '1'.repeat(zeros) + out;
-}
-
-function decodePersonalPosition(row) {
-  const encoded = row?.account?.data?.[0];
-  if (row?.account?.owner !== CLMM_PROGRAM_ID.toBase58() ||
-      !Array.isArray(row?.account?.data) || row.account.data[1] !== 'base64' ||
-      typeof encoded !== 'string') {
-    return { supported: false, reason: 'Personal-position account owner or encoding is unsupported' };
-  }
-  const data = Buffer.from(encoded, 'base64');
-  const discriminator = Buffer.from('466f967ee60f1975', 'hex');
-  if (data.length !== 281 || !data.subarray(0, 8).equals(discriminator)) {
-    return { supported: false, reason: 'Personal-position account does not match the 281-byte official layout/discriminator' };
-  }
-  return {
-    supported: true,
-    address: row.pubkey,
-    programOwner: row.account.owner,
-    bump: data[8],
-    nftMint: new PublicKey(data.subarray(9, 41)).toBase58(),
-    poolId: new PublicKey(data.subarray(41, 73)).toBase58(),
-    tickLowerIndex: data.readInt32LE(73),
-    tickUpperIndex: data.readInt32LE(77),
-    liquidityRaw: data.readBigUInt64LE(81).toString() + ':' + data.subarray(89, 97).toString('hex'),
-    liquidityDecimal: (() => {
-      let n = 0n;
-      for (let i = 15; i >= 0; i--) n = (n << 8n) + BigInt(data[81 + i]);
-      return n.toString();
-    })(),
-    tokenFeesOwed0Raw: data.readBigUInt64LE(129).toString(),
-    tokenFeesOwed1Raw: data.readBigUInt64LE(137).toString()
-  };
 }
 
 async function rpc(method, params) {
@@ -119,10 +88,10 @@ async function inspectLock(row, lockScanSlot, authority) {
     encoding: 'jsonParsed', commitment: 'confirmed', minContextSlot: lockScanSlot
   }]);
   const [positionAccount, lockedNftAccount, feeMintAccount, feeHolderAccount] = batch.value || [];
-  const personalPosition = decodePersonalPosition({
+  const personalPosition = decodeRaydiumClmmPersonalPosition({
     pubkey: state.positionId,
     account: positionAccount
-  });
+  }, clmmProgramId: CLMM_PROGRAM_ID.toBase58() });
   const expectedPosition = personalPosition.supported
     ? PublicKey.findProgramAddressSync(
         [Buffer.from(POSITION_SEED), new PublicKey(personalPosition.nftMint).toBuffer()],
@@ -143,6 +112,7 @@ async function inspectLock(row, lockScanSlot, authority) {
   const feeMintInfo = parsedInfo(feeMintAccount);
   const feeHolderInfo = parsedInfo(feeHolderAccount);
   const feeKey = {
+    tokenProgramValid: feeMintAccount?.owner === TOKEN_PROGRAM_ID.toBase58() && feeHolderAccount?.owner === TOKEN_PROGRAM_ID.toBase58(),
     mint: state.feeNftMint,
     tokenProgramOwner: feeMintAccount?.owner || null,
     supplyRaw: feeMintInfo?.supply ?? null,
@@ -154,7 +124,7 @@ async function inspectLock(row, lockScanSlot, authority) {
     currentHolder: feeHolderInfo?.owner || null,
     holderMint: feeHolderInfo?.mint || null,
     holderAmountRaw: feeHolderInfo?.tokenAmount?.amount || null,
-    verified: feeMintInfo?.supply === '1' && feeMintInfo?.decimals === 0 &&
+    verified: feeMintAccount?.owner === TOKEN_PROGRAM_ID.toBase58() && feeHolderAccount?.owner === TOKEN_PROGRAM_ID.toBase58() && feeMintInfo?.supply === '1' && feeMintInfo?.decimals === 0 &&
       largest?.amount === '1' && feeHolderInfo?.mint === state.feeNftMint &&
       feeHolderInfo?.tokenAmount?.amount === '1'
   };
