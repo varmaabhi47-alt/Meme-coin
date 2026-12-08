@@ -1,0 +1,27 @@
+name: V6 coin intelligence CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/coin-intelligence-pipeline-v6]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install
+      - name: Syntax and inline HTML checks
+        run: npm run check
+      - name: Full automated test suite
+        run: npm test
