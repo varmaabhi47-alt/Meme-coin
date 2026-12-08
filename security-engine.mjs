@@ -389,3 +389,126 @@ export function buildRaydiumCpmmPoolEvidence({
     ]
   };
 }
+
+
+// Raydium Burn & Earn / CPMM LP-lock references.
+// Program IDs and PDA seed are corroborated by the official Raydium SDK;
+// the account-state schema below is provisional (third-party conversion of
+// the legacy on-chain IDL) and MUST NOT create an LP-control PASS.
+import { PublicKey } from '@solana/web3.js';
+
+export const RAYDIUM_LP_LOCK_PROGRAM_ID = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
+export const RAYDIUM_LP_LOCK_AUTHORITY_ID = '3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH';
+const RAYDIUM_CP_LOCK_STATE_DISCRIMINATOR = Buffer.from([25, 10, 238, 197, 207, 234, 73, 22]);
+const RAYDIUM_CP_LOCK_STATE_SIZE = 256;
+
+/**
+ * Decode provisional Raydium LockedCpLiquidityState records returned by
+ * getProgramAccounts. The 256-byte Borsh layout is from a third-party
+ * conversion of Raydium's legacy on-chain IDL; official SDK account ordering,
+ * instruction discriminator, program ID and PDA seed corroborate the
+ * surrounding relationships, but the state layout is not yet independently
+ * validated against a live account fixture. Therefore this function always
+ * keeps lp-control UNKNOWN.
+ */
+export function buildRaydiumCpLockEvidence({
+  programAccounts,
+  poolAddress,
+  lpMint,
+  source = 'Solana RPC + provisional Raydium lock IDL schema',
+  observedAt = new Date().toISOString(),
+  now = Date.now()
+} = {}) {
+  const slot = Number(programAccounts?.context?.slot);
+  const slotValid = Number.isSafeInteger(slot) && slot > 0;
+  const rows = Array.isArray(programAccounts?.value) ? programAccounts.value : [];
+  const ref = slotValid ? `slot:${slot}:raydium-cp-lock-pool:${String(poolAddress || 'unknown')}` : null;
+  const locks = [];
+  const errors = [];
+
+  for (const row of rows) {
+    const account = row?.account;
+    const encoded = Array.isArray(account?.data) && account.data[1] === 'base64' ? account.data[0] : null;
+    let data = null;
+    try { if (typeof encoded === 'string') data = Buffer.from(encoded, 'base64'); } catch {}
+    if (account?.owner !== RAYDIUM_LP_LOCK_PROGRAM_ID) {
+      errors.push('Lock state account owner does not match the canonical Raydium LP Lock program');
+      continue;
+    }
+    if (!data || data.length !== RAYDIUM_CP_LOCK_STATE_SIZE ||
+        !data.subarray(0, 8).equals(RAYDIUM_CP_LOCK_STATE_DISCRIMINATOR)) {
+      errors.push('Lock state account does not match the provisional 256-byte LockedCpLiquidityState layout');
+      continue;
+    }
+
+    try {
+      const statePool = new PublicKey(data.subarray(64, 96)).toBase58();
+      const feeNftMint = new PublicKey(data.subarray(96, 128)).toBase58();
+      const lockedOwner = new PublicKey(data.subarray(128, 160)).toBase58();
+      const stateLpMint = new PublicKey(data.subarray(160, 192)).toBase58();
+      const expectedPda = PublicKey.findProgramAddressSync(
+        [Buffer.from('locked_liquidity', 'utf8'), new PublicKey(feeNftMint).toBuffer()],
+        new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
+      )[0].toBase58();
+      const accountAddress = String(row?.pubkey || '');
+      if (statePool !== String(poolAddress || '') || stateLpMint !== String(lpMint || '')) {
+        errors.push('Decoded lock state pool or LP mint does not match the inspected CPMM pool');
+        continue;
+      }
+      if (expectedPda !== accountAddress) {
+        errors.push('Lock state address does not match the canonical locked_liquidity PDA derived from its Fee Key mint');
+        continue;
+      }
+      locks.push({
+        address: accountAddress,
+        poolAddress: statePool,
+        lpMint: stateLpMint,
+        feeNftMint,
+        lockedOwner,
+        lockedLpAmountRaw: data.readBigUInt64LE(8).toString(),
+        claimedLpAmountRaw: data.readBigUInt64LE(16).toString(),
+        unclaimedLpAmountRaw: data.readBigUInt64LE(24).toString(),
+        lastLpSupplyRaw: data.readBigUInt64LE(32).toString(),
+        lastKRaw: data.readBigUInt64LE(40).toString(),
+        recentEpoch: data.readBigUInt64LE(56).toString()
+      });
+    } catch {
+      errors.push('Lock state contains invalid public-key or integer fields');
+    }
+  }
+
+  const valid = slotValid && rows.length > 0 && locks.length === rows.length && errors.length === 0;
+  const reason = !slotValid ? 'RPC context slot is missing; lock-state observations cannot be anchored' :
+    !rows.length ? 'No Raydium CPMM lock-state accounts were returned for this pool' :
+    errors.length ? errors.join('; ') :
+    'Lock-state records match the provisional schema, pool, LP mint and Fee Key-derived PDA; live account-layout validation and escrow/Fee Key checks are still pending';
+
+  return {
+    supported: valid,
+    slot: slotValid ? slot : null,
+    locks,
+    totalLockedLpAmountRaw: locks.reduce((sum, row) => sum + BigInt(row.lockedLpAmountRaw), 0n).toString(),
+    errors,
+    evidence: [
+      createSecurityEvidence({
+        check: 'raydium-cp-lock-state-observation',
+        status: 'UNKNOWN',
+        source: rows.length ? source : null,
+        observedAt: rows.length && slotValid ? observedAt : null,
+        evidenceRef: rows.length ? ref : null,
+        reason,
+        maxAgeMs: 2 * 60_000,
+        now
+      }),
+      createSecurityEvidence({
+        check: 'lp-control',
+        status: 'UNKNOWN',
+        source: rows.length ? source : null,
+        observedAt: rows.length && slotValid ? observedAt : null,
+        evidenceRef: rows.length ? ref : null,
+        reason: 'A provisional lock-state decode is not sufficient: verify the live lock account layout, shared escrow LP balance and Fee Key mint/account before claiming permanent pool-level lock coverage',
+        now
+      })
+    ]
+  };
+}
