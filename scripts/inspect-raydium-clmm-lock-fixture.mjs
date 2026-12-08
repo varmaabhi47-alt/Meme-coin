@@ -20,6 +20,8 @@ const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ
 const TOKEN_2022_PROGRAM_ID = new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 const LOCK_AUTHORITY_SEED = 'program_authority_seed';
+const CLMM_POOL_DISCRIMINATOR = Buffer.from('f7ede3f5d7c3de46', 'hex');
+const CLMM_POOL_ACCOUNT_SIZE = 1544;
 const POSITION_SEED = 'position';
 const LOCKED_POSITION_SEED = 'locked_position';
 const MAX_LOCKS = 8;
@@ -83,11 +85,21 @@ async function inspectLock(row, lockScanSlot, authority) {
     rpc('getTokenLargestAccounts', [state.feeNftMint, { commitment: 'confirmed' }])
   ]);
   const largest = feeTokenAccounts?.value?.[0] || null;
-  const addresses = [state.positionId, state.lockedNftAccount, state.feeNftMint, ...(largest?.address ? [largest.address] : [])];
+  const addresses = [state.poolId, state.positionId, state.lockedNftAccount, state.feeNftMint, ...(largest?.address ? [largest.address] : [])];
   const batch = await rpc('getMultipleAccounts', [addresses, {
     encoding: 'jsonParsed', commitment: 'confirmed', minContextSlot: lockScanSlot
   }]);
-  const [positionAccount, lockedNftAccount, feeMintAccount, feeHolderAccount] = batch.value || [];
+  const [poolAccount, positionAccount, lockedNftAccount, feeMintAccount, feeHolderAccount] = batch.value || [];
+  const poolData = Array.isArray(poolAccount?.data) && poolAccount.data[1] === 'base64'
+    ? Buffer.from(poolAccount.data[0], 'base64') : null;
+  const poolAudit = {
+    address: state.poolId,
+    owner: poolAccount?.owner || null,
+    accountSize: poolData?.length ?? null,
+    discriminatorHex: poolData?.subarray(0, 8).toString('hex') || null,
+    verified: poolAccount?.owner === CLMM_PROGRAM_ID.toBase58() &&
+      poolData?.length === CLMM_POOL_ACCOUNT_SIZE && poolData.subarray(0, 8).equals(CLMM_POOL_DISCRIMINATOR)
+  };
   const personalPosition = decodeRaydiumClmmPersonalPosition({
     row: { pubkey: state.positionId, account: positionAccount },
     clmmProgramId: CLMM_PROGRAM_ID.toBase58()
@@ -131,9 +143,11 @@ async function inspectLock(row, lockScanSlot, authority) {
   return {
     status: 'INSPECTED',
     lockState: { ...decoded, rawDataBase64: row.account.data[0] },
+    poolAudit,
     personalPosition,
     expectedPersonalPositionPda: expectedPosition,
     personalPositionPdaMatches: personalPosition.supported && expectedPosition === state.positionId,
+    poolVerified: poolAudit.verified,
     lockedNftAccount: lockedNftAccount ? {
       address: state.lockedNftAccount, tokenProgramOwner: lockedNftAccount.owner,
       parsed: parsedInfo(lockedNftAccount)
