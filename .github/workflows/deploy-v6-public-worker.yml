@@ -22,6 +22,8 @@ jobs:
         run: npm install
       - name: Verify source and tests
         run: npm run v6:verify
+      - name: Bundle Worker without deploying
+        run: npx wrangler@4 deploy --dry-run --config memeradar-v6-public/wrangler.toml
       - name: Verify required deployment credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
