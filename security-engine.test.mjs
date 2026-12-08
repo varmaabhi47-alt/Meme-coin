@@ -268,3 +268,33 @@ test('zero observed pool liquidity is an explicit negative observation', async (
   });
   assert.equal(result.evidence.find(x => x.check === 'pool-liquidity-observation').status, 'FAIL');
 });
+
+
+test('Raydium CPMM pool parser requires the canonical owner and account discriminator', async () => {
+  const { buildRaydiumCpmmPoolEvidence, RAYDIUM_CPMM_PROGRAM_ID } = await import('./security-engine.mjs');
+  const data = Buffer.alloc(637);
+  Buffer.from([247, 237, 227, 245, 215, 195, 222, 70]).copy(data, 0);
+  for (let i = 136; i < 232; i++) data[i] = (i % 251) + 1;
+  const valid = buildRaydiumCpmmPoolEvidence({
+    poolAccount: { context: { slot: 1234 }, value: { owner: RAYDIUM_CPMM_PROGRAM_ID, data: [data.toString('base64'), 'base64'] } },
+    tokenMint: 'Mint111', observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(valid.supported, true);
+  assert.ok(valid.lpMintBytesBase64);
+  assert.equal(valid.evidence.find(x => x.check === 'pool-program-identity').status, 'PASS');
+  assert.equal(valid.evidence.find(x => x.check === 'lp-control').status, 'UNKNOWN');
+
+  const wrongOwner = buildRaydiumCpmmPoolEvidence({
+    poolAccount: { context: { slot: 1234 }, value: { owner: 'NotRaydium', data: [data.toString('base64'), 'base64'] } },
+    tokenMint: 'Mint111', observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(wrongOwner.supported, false);
+  assert.equal(wrongOwner.evidence[0].status, 'UNKNOWN');
+
+  const wrongDiscriminator = Buffer.alloc(637);
+  const badLayout = buildRaydiumCpmmPoolEvidence({
+    poolAccount: { context: { slot: 1234 }, value: { owner: RAYDIUM_CPMM_PROGRAM_ID, data: [wrongDiscriminator.toString('base64'), 'base64'] } },
+    tokenMint: 'Mint111', observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(badLayout.supported, false);
+});
