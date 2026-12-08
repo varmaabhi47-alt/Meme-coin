@@ -148,3 +148,15 @@ This is intentionally fail-closed and will reduce candidate throughput until aud
 - LP lock/burn/withdrawal control remains UNKNOWN. We have not yet implemented a verified LP-lock-program parser, burn destination policy, or position-lock expiry verification. No LP lock claim or security PASS is produced from the concentration snapshot.
 - Unsupported DEXs remain UNKNOWN. This adapter does not cover Raydium AMM v4, Raydium CLMM, Orca Whirlpools, Meteora or launchpad bonding curves.
 - Tests were added for canonical program/discriminator recognition and fail-closed behavior. Tests have not been run in this environment.
+
+
+## Validation update — latest branch head
+
+At head `b6ff6321c04a6a72748199d7b376897be58855ec`, GitHub Actions completed successfully:
+
+- **V6 final verification** — install dependencies and `npm run v6:verify` passed.
+- **MEME.RADAR Path 2 CI** — success.
+- **Curator verification** — success.
+- **V5.1 upgrade checks** — success.
+
+The V6 verification job's `Run syntax and test suite` step completed with success. This validates the repository test suite on that commit; it does not prove live RPC behavior, LP-lock coverage, or production readiness.
