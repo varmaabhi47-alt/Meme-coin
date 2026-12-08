@@ -205,7 +205,7 @@
         <span id="badge-research-count" class="px-1.5 py-0.5 rounded-md bg-term-card border border-term-border text-[10px] font-mono text-cyan-300">0</span>
       </button>
             <button onclick="switchTab('v6')" id="tab-btn-v6" class="px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-emerald-400 text-emerald-400 font-semibold hover:text-slate-200 whitespace-nowrap transition flex items-center gap-1.5">
-        <span>V6 Smart Money</span><span id="badge-v6-signal" class="px-1.5 py-0.5 rounded-md bg-term-card border border-term-border text-[10px] font-mono text-emerald-300">LIVE</span>
+        <span>V6 Smart Money</span><span id="badge-v6-signal" class="px-1.5 py-0.5 rounded-md bg-term-card border border-term-border text-[10px] font-mono text-emerald-300">READ ONLY</span>
       </button>
 <button onclick="switchTab('telemetry')" id="tab-btn-telemetry" class="px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition flex items-center gap-1.5">
         <span>API Telemetry</span>
@@ -738,7 +738,7 @@ node meme-radar-autobot-24-7.mjs
     <!-- ====================================================================== -->
     <section id="view-v6" class="space-y-3.5">
       <div class="p-4 rounded-2xl bg-term-panel border border-term-border flex flex-wrap items-center justify-between gap-3">
-        <div><div class="flex items-center gap-2"><h2 class="text-sm font-bold text-white font-mono">V6 SMART-MONEY & WALLET INTELLIGENCE</h2><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">LIVE D1</span></div>
+        <div><div class="flex items-center gap-2"><h2 class="text-sm font-bold text-white font-mono">V6 SMART-MONEY & WALLET INTELLIGENCE</h2><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">READ-ONLY API</span></div>
         <p class="text-xs text-slate-400 mt-1">Live view of real Helius wallet events, curator state and token-gate evidence. Candidate wallets must pass real-data vetting; no synthetic wallet activity.</p></div>
         <button onclick="loadV6Dashboard()" class="px-3 py-2 rounded-lg bg-term-bg border border-term-border hover:border-emerald-500/50 text-xs font-mono text-emerald-300">Refresh live data</button>
       </div>
@@ -3101,7 +3101,7 @@ main();
           lines.push('MINT CONTROLS: UNKNOWN / UNAVAILABLE (HTTP ' + securityResponse.status + ')');
           if (security.error || security.message) lines.push('Security error: ' + (security.error || security.message));
         }
-        resultEl.textContent = lines.join('\\n');
+        resultEl.textContent = lines.join('\n');
         await loadV6Dashboard();
       } catch (error) {
         resultEl.textContent = 'LIVE LOOKUP FAILED: ' + String(error.message || error);
