@@ -39,6 +39,11 @@ jobs:
             echo "Missing Cloudflare Worker secret HELIUS_RPC_URL. Add it before deploying."
             exit 1
           }
+      - name: Apply V6 coin intelligence D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler@4 d1 migrations apply memeradar_portfolio --remote --config memeradar-v6-public/wrangler.toml
       - name: Deploy read-only V6 public Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
