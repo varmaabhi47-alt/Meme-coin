@@ -457,9 +457,11 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                   const positionMintAccount = personalPosition.supported ? mintMap.get(personalPosition.nftMint) : null;
                   const positionMintInfo = positionMintAccount?.data?.parsed?.info;
                   const tokenProgramValid = [ 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' ].includes(positionMintAccount?.owner);
+                  const positionMintObserved = Boolean(positionMintInfo && lockedNftAccount?.data?.parsed?.info);
                   const positionMintValid = Boolean(tokenProgramValid &&
                     positionMintAccount?.owner === lockedNftAccount?.owner &&
                     positionMintInfo?.supply === '1' && positionMintInfo?.decimals === 0);
+                  const positionMintStatus = !positionMintObserved ? 'UNKNOWN' : positionMintValid ? 'PASS' : 'FAIL';
                   const expectedPosition = personalPosition.supported
                     ? PublicKey.findProgramAddressSync(
                         [Buffer.from('position', 'utf8'), new PublicKey(personalPosition.nftMint).toBuffer()],
@@ -470,9 +472,11 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                     ? { status: 'UNKNOWN', reason: personalPosition.reason }
                     : expectedPosition !== lock.positionId
                       ? { status: 'FAIL', reason: 'Personal-position PDA does not match its NFT mint' }
-                      : !positionMintValid
-                        ? { status: 'UNKNOWN', reason: 'Position NFT mint supply/program relationship is not verified' }
-                        : verifyRaydiumClmmPositionCustody({
+                      : positionMintStatus === 'FAIL'
+                        ? { status: 'FAIL', reason: 'Position NFT mint is not a one-of-one mint under the locked token program' }
+                        : positionMintStatus !== 'PASS'
+                          ? { status: 'UNKNOWN', reason: 'Position NFT mint supply/program relationship is not verified' }
+                          : verifyRaydiumClmmPositionCustody({
                             lockState: { supported: true, state: lock },
                             tokenAccountRow: { pubkey: lock.lockedNftAccount, account: lockedNftAccount },
                             personalPosition,
@@ -485,19 +489,25 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
                   positionCustodyChecks.push({ status: custody.status, reason: custody.reason,
                     positionId: lock.positionId, positionNftMint: personalPosition.nftMint || null,
                     expectedPositionPda: expectedPosition, positionMintVerified: positionMintValid,
+                    tickLowerIndex: personalPosition.tickLowerIndex ?? null,
+                    tickUpperIndex: personalPosition.tickUpperIndex ?? null,
+                    liquidityRaw: personalPosition.liquidityRaw ?? null,
                     custodyEvidence: custody.evidence || null });
                   const feeMintAccount = accountMap.get(lock.feeNftMint);
                   const feeHolderAccount = feeKeyTokenAddresses[index] ? accountMap.get(feeKeyTokenAddresses[index]) : null;
                   const feeMintInfo = feeMintAccount?.data?.parsed?.info;
                   const feeHolderInfo = feeHolderAccount?.data?.parsed?.info;
                   const feeTop = feeKeyResponses[index]?.value?.[0];
+                  const feeObserved = Boolean(feeMintInfo && feeHolderInfo && feeTop);
                   const feeVerified = feeMintAccount?.owner === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' &&
                     feeHolderAccount?.owner === 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' &&
                     feeMintInfo?.supply === '1' && feeMintInfo?.decimals === 0 &&
                     feeTop?.amount === '1' && feeTop?.decimals === 0 &&
                     feeHolderInfo?.mint === lock.feeNftMint && feeHolderInfo?.tokenAmount?.amount === '1';
-                  feeKeyChecks.push({ status: feeVerified ? 'PASS' : 'UNKNOWN',
-                    reason: feeVerified ? 'Fee Key one-of-one mint and current token-account holder verified' : 'Fee Key mint/holder evidence is incomplete or does not match expected NFT properties',
+                  feeKeyChecks.push({ status: !feeObserved ? 'UNKNOWN' : feeVerified ? 'PASS' : 'FAIL',
+                    reason: feeVerified ? 'Fee Key one-of-one mint and current token-account holder verified' :
+                      feeObserved ? 'Observed Fee Key mint or holder does not match one-of-one NFT requirements' :
+                        'Fee Key mint/holder account data is unavailable',
                     mint: lock.feeNftMint, currentHolder: feeVerified ? feeHolderInfo.owner : null });
                 }
               } catch (custodyError) {
