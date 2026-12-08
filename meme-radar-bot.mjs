@@ -526,7 +526,9 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
               tokenMints: [token0Mint, token1Mint], rpcSlot: poolAudit.slot,
               lockStateScan: { supported: lockAudit.supported, slot: lockAudit.slot, lockCount: lockAudit.locks.length,
                 locks: lockAudit.locks, errors: lockAudit.errors },
-              controlVerdict: 'UNKNOWN', controlReason: 'Lock-state and PDA checks are observations only; live position-NFT custody and program-level withdrawal semantics are not yet verified in this bot run'
+              positionCustodyChecks: lockAudit.positionCustodyChecks || [],
+              feeKeyChecks: lockAudit.feeKeyChecks || [],
+              controlVerdict: 'UNKNOWN', controlReason: 'Even verified position-NFT custody and Fee Key ownership do not prove the program-level no-withdrawal invariant or that every pool position is locked'
             };
           } else {
           const lpMint = new PublicKey(Buffer.from(poolAudit.lpMintBytesBase64, 'base64')).toBase58();
