@@ -318,7 +318,58 @@ async function mintConfluence(env, mint, now) {
   };
 }
 
+async function persistDiscoveredProfiles(env, profiles, observedAt) {
+  for (const item of profiles) {
+    await env.DB.prepare(`INSERT INTO coin_discovery_events (mint,first_seen_at,last_seen_at,source,profile_json)
+      VALUES (?,?,?,?,?) ON CONFLICT(mint) DO UPDATE SET last_seen_at=excluded.last_seen_at,profile_json=excluded.profile_json`)
+      .bind(item.mint,observedAt,observedAt,item.source,JSON.stringify(item)).run();
+  }
+}
+
+async function persistScheduledReport(env, report, sourceStatus, observedAt) {
+  const previous = await env.DB.prepare("SELECT last_verdict,telegram_last_sent_at FROM coin_discovery_events WHERE mint=?").bind(report.mint).first();
+  await env.DB.prepare("INSERT INTO coin_evidence_snapshots (mint,observed_at,verdict,evidence_json,source_status_json) VALUES (?,?,?,?,?)")
+    .bind(report.mint,observedAt,report.verdict,JSON.stringify(report),JSON.stringify(sourceStatus)).run();
+  await env.DB.prepare("UPDATE coin_discovery_events SET last_report_at=?,last_verdict=?,last_evidence_json=? WHERE mint=?")
+    .bind(observedAt,report.verdict,JSON.stringify(report),report.mint).run();
+
+  // Notify only on a newly observed HIGH_RISK state; never spam every polling cycle.
+  const token=String(env.TELEGRAM_BOT_TOKEN||"").trim();
+  const chat=String(env.TELEGRAM_CHAT_ID||"").trim();
+  if (token && chat && report.verdict==="HIGH_RISK" && previous?.last_verdict!=="HIGH_RISK") {
+    const findings=(report.riskFindings||[]).slice(0,8).map(x=>`• ${x.check}: ${x.reason} [${x.source||"source unavailable"}] ${x.evidenceRef||""}`).join("\n");
+    const message=`🚨 MEME.RADAR HIGH RISK\nMint: ${report.mint}\nVerdict: ${report.verdict}\nObserved: ${observedAt}\n\nEvidence-backed findings:\n${findings}\n\nFull evidence: https://memeradar-v4.pages.dev/\nRead-only intelligence; not a safety guarantee.`;
+    const response=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({chat_id:chat,text:message,disable_web_page_preview:true}),
+      signal:AbortSignal.timeout(8000)
+    });
+    const result=await response.json().catch(()=>({}));
+    if(response.ok && result.ok) await env.DB.prepare("UPDATE coin_discovery_events SET telegram_last_sent_at=? WHERE mint=?").bind(observedAt,report.mint).run();
+    else console.error("Telegram delivery failed",response.status,result?.description||"provider error");
+  }
+}
+
+async function runScheduledIntelligence(env) {
+  const observedAt=new Date().toISOString();
+  const profiles=await discoverLatestSolanaTokens();
+  await persistDiscoveredProfiles(env,profiles,observedAt);
+  const cutoff=new Date(Date.now()-5*60*1000).toISOString();
+  const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_seen_at DESC LIMIT 5").bind(cutoff).all();
+  for(const row of pending.results||[]) {
+    try {
+      const data=await inspectCoinIntelligence(String(row.mint),env);
+      await persistScheduledReport(env,data.report,data.sourceStatus,data.observedAt);
+    } catch(error) {
+      console.error("Scheduled coin inspection failed",String(row.mint),String(error?.message||error));
+    }
+  }
+}
+
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduledIntelligence(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!allowedOrigin(request)) return json({ error: "origin_not_allowed" }, 403);
@@ -333,7 +384,9 @@ export default {
       tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
       coinIntelligenceEndpoint: "GET /coin-intelligence?mint=<solana-mint>",
       discoveryEndpoint: "GET /discover",
-      rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL)
+      rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL),
+      telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
+      scheduledDiscovery: "every 5 minutes"
     });
     if (url.pathname === "/discover") {
       try { return json({ok:true,simulated:false,source:"DexScreener token-profiles/latest/v1",observedAt:new Date().toISOString(),tokens:await discoverLatestSolanaTokens()}); }
