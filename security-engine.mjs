@@ -258,3 +258,64 @@ export function buildMintSecurityEvidence({
 
   return { evidence, programId: programId || null, mintAuthority, freezeAuthority, extensions };
 }
+
+
+/**
+ * Build liquidity evidence from an observed DEX pair snapshot.
+ *
+ * A market-data liquidity figure is not proof that LP tokens/positions are
+ * locked, burned, or inaccessible to the pool creator. This adapter therefore
+ * records the snapshot separately and keeps LP control UNKNOWN until a
+ * protocol-specific on-chain ownership/lock verifier supplies proof.
+ */
+export function buildLiquiditySecurityEvidence({
+  pair,
+  source = 'DexScreener',
+  observedAt = new Date().toISOString(),
+  now = Date.now()
+} = {}) {
+  const chainId = String(pair?.chainId || '').trim().toLowerCase();
+  const pairAddress = String(pair?.pairAddress || '').trim();
+  const liquidityUsd = Number(pair?.liquidity?.usd);
+  const hasIdentity = Boolean(chainId && pairAddress);
+  const ref = hasIdentity ? `pair:${chainId}:${pairAddress}` : null;
+  const evidence = [];
+
+  if (!hasIdentity || !Number.isFinite(liquidityUsd)) {
+    evidence.push(createSecurityEvidence({
+      check: 'pool-liquidity-observation',
+      status: 'UNKNOWN',
+      source,
+      observedAt,
+      evidenceRef: ref,
+      reason: 'Pair identity or numeric liquidity observation is unavailable',
+      now
+    }));
+  } else {
+    evidence.push(createSecurityEvidence({
+      check: 'pool-liquidity-observation',
+      status: liquidityUsd > 0 ? 'PASS' : 'FAIL',
+      source,
+      observedAt,
+      evidenceRef: ref,
+      reason: liquidityUsd > 0
+        ? `Provider reports liquidity of ${liquidityUsd} USD; this is a market-data observation only`
+        : 'Provider reports zero or negative pool liquidity',
+      confidence: 0.8,
+      maxAgeMs: 2 * 60_000,
+      now
+    }));
+  }
+
+  evidence.push(createSecurityEvidence({
+    check: 'lp-control',
+    status: 'UNKNOWN',
+    source: hasIdentity ? source : null,
+    observedAt: hasIdentity ? observedAt : null,
+    evidenceRef: hasIdentity ? ref : null,
+    reason: 'LP lock, burn, or position ownership has not been verified from a supported on-chain pool layout',
+    now
+  }));
+
+  return { evidence, pairAddress: pairAddress || null, chainId: chainId || null, liquidityUsd: Number.isFinite(liquidityUsd) ? liquidityUsd : null };
+}
