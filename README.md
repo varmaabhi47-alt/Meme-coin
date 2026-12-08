@@ -4,23 +4,23 @@
 
 ## Product scope
 
-Meme Radar is being refocused from a paper-trading bot into a Solana-first token security and on-chain intelligence platform.
+Meme Radar is a coin-verification and on-chain intelligence platform, Solana-first. Wallet tracking is an optional supporting signal; it is not the product's core and is never required to inspect or verify a coin.
 
 The product should:
-- Discover newly launched and actively traded tokens using real provider data.
-- Independently verify token authorities, token extensions, holders, liquidity and sellability.
-- Investigate creator history, wallet funding relationships and coordinated wallet clusters.
-- Reconstruct swaps from on-chain transactions before attributing wallet performance.
-- Detect launch bundles, sniper concentration, suspicious trading patterns and liquidity/developer exits.
-- Monitor evidence over time and send explainable Telegram/dashboard alerts.
-- Preserve raw evidence, timestamps, provider provenance and explicit unknown states.
+- Discover newly launched and actively traded coins using real provider data.
+- Produce evidence-backed coin reports covering token authorities, extensions, liquidity/LP control, holder concentration, sellability, creator history and suspicious trading patterns.
+- Distinguish verified checks from incomplete, stale or unavailable evidence; unknown must never be converted into safe.
+- Detect rug-pull indicators, launch bundles, sniper concentration, wash activity and liquidity/developer exits where supported by real evidence.
+- Monitor token risk over time and send explainable Telegram/dashboard alerts.
+- Preserve raw evidence, timestamps, provider provenance, confidence and explicit limitations.
+- Use wallet clustering and smart-money activity only as optional enrichment, not as a prerequisite or headline dashboard metric.
 
 ## Production components
 
 - **Dashboard:** `index.html`, intended production hostname: `https://memeradar-v4.pages.dev`.
 - **State API:** Cloudflare Worker `memeradar-state-api`, backed by the existing D1 database.
 - **V6 public API:** Cloudflare Worker `memeradar-v6-public`.
-- **Wallet curator:** `smart-wallet-curator.mjs`, `smart_wallets.json`, funding-link detection, swap reconstruction and wallet outcome attribution.
+- **Optional wallet intelligence:** `smart-wallet-curator.mjs`, `smart_wallets.json`, funding-link detection, swap reconstruction and wallet outcome attribution. This is a supporting evidence stream, not a dependency for coin verification.
 - **Event ingestion:** Helius webhook / RPC and the existing D1 sync path.
 - **Telegram:** alert delivery and operational telemetry.
 
@@ -123,9 +123,9 @@ The workflow refuses to deploy if any required credential is missing. Never put 
 
 ## V6 dashboard security integration
 
-The production Pages dashboard exposes the V6 wallet/D1 dashboard at `/api/v6/dashboard` and finalized Solana mint-controls at `/api/v6/token-security?mint=<solana-mint>`. Both routes redirect to the read-only `memeradar-v6-public` Worker to avoid same-zone Pages-to-Worker subrequest error 1042.
+The production Pages dashboard exposes the coin-verification workspace, with finalized Solana mint-controls at `/api/v6/token-security?mint=<solana-mint>` and optional wallet/D1 intelligence at `/api/v6/dashboard`. Both routes redirect to the read-only `memeradar-v6-public` Worker to avoid same-zone Pages-to-Worker subrequest error 1042.
 
-The active dashboard view is V6 security intelligence. Legacy V5 and paper-trading interfaces remain in the repository for historical reference but are not started or shown as the active product. No trade execution or wallet signing is enabled.
+The active dashboard is coin-first: token verification and evidence reports are primary; wallet signals are secondary and optional. Legacy V5 and paper-trading interfaces remain in the repository for historical reference but are not shown as the active product. No trade execution or wallet signing is enabled.
 
 The public mint-security endpoint:
 - Allows browser CORS only from `https://memeradar-v4.pages.dev`.
