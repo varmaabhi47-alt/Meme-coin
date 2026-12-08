@@ -11,6 +11,11 @@ on:
       - 'package.json'
       - '.github/workflows/raydium-clmm-lock-fixture.yml'
   workflow_dispatch:
+    inputs:
+      pool_address:
+        description: 'Optional Raydium CLMM pool address to inspect (leave blank for a bounded global sample)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
         run: npm run inspect:raydium-clmm-lock-fixture
         env:
           SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL || 'https://solana-rpc.publicnode.com' }}
+          RAYDIUM_POOL_ADDRESS: ${{ github.event.inputs.pool_address || '' }}
       - name: Upload raw on-chain fixture
         if: always()
         uses: actions/upload-artifact@v4
