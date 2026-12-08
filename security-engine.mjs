@@ -76,7 +76,8 @@ export function createSecurityEvidence({
     evidenceRef: ref,
     reason: finalReason,
     confidence: boundedConfidence(confidence),
-    ageMs
+    ageMs,
+    maxAgeMs: Number.isFinite(maxAgeMs) && maxAgeMs >= 0 ? maxAgeMs : null
   });
 }
 
@@ -192,7 +193,7 @@ export function buildMintSecurityEvidence({
   const supported = Object.values(SOLANA_TOKEN_PROGRAMS).includes(programId);
   const mintAuthority = info.mintAuthority ?? null;
   const freezeAuthority = info.freezeAuthority ?? null;
-  const common = { source, observedAt, evidenceRef: ref, now };
+  const common = { source, observedAt, evidenceRef: ref, maxAgeMs: 5 * 60_000, now };
 
   for (const [check, authority] of [
     ['mint-authority', mintAuthority],
