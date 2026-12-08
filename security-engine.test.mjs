@@ -181,3 +181,21 @@ test('unparsed or missing mint account remains UNKNOWN', () => {
   });
   assert.ok(result.evidence.every(item => item.status === 'UNKNOWN'));
 });
+
+test('cached mint evidence becomes STALE after its five-minute freshness window', () => {
+  const oldTime = NOW - 6 * 60_000;
+  const built = buildMintSecurityEvidence({
+    mintAddress: 'So11111111111111111111111111111111111111112',
+    accountInfo: mintFixture(SOLANA_TOKEN_PROGRAMS.SPL_TOKEN, {
+      mintAuthority: null, freezeAuthority: null
+    }),
+    slot: 987654, observedAt: new Date(oldTime).toISOString(), now: oldTime
+  });
+  const aggregate = evaluateSecurityEvidence(
+    built.evidence,
+    ['mint-authority', 'freeze-authority', 'token-2022-extensions'],
+    { now: NOW }
+  );
+  assert.equal(aggregate.verdict, 'UNKNOWN');
+  assert.ok(aggregate.unresolvedChecks.every(row => row.status === 'STALE'));
+});
