@@ -1,15 +1,47 @@
 import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
 
+const DASHBOARD_ORIGIN = "https://memeradar-v4.pages.dev";
 const CORS = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": DASHBOARD_ORIGIN,
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
-  "Cache-Control": "no-store"
+  "Cache-Control": "no-store",
+  "Vary": "Origin"
 };
 function json(data, status = 200) {
   return Response.json(data, { status, headers: CORS });
 }
 const nowMs = () => Date.now();
+const tokenSecurityRequests = new Map();
+const mintSecurityCache = new Map();
+const TOKEN_SECURITY_LIMIT = 20;
+const TOKEN_SECURITY_WINDOW_MS = 60_000;
+const MINT_SECURITY_CACHE_TTL_MS = 15_000;
+
+function allowedOrigin(request) {
+  const origin = request.headers.get("Origin");
+  return !origin || origin === DASHBOARD_ORIGIN;
+}
+
+// Per-isolate guardrail only; Cloudflare-level rate limiting is still needed
+// for a globally coordinated quota across multiple Worker isolates.
+function consumeTokenSecurityBudget(request) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const now = nowMs();
+  const recent = (tokenSecurityRequests.get(ip) || []).filter(ts => now - ts < TOKEN_SECURITY_WINDOW_MS);
+  if (recent.length >= TOKEN_SECURITY_LIMIT) {
+    tokenSecurityRequests.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  tokenSecurityRequests.set(ip, recent);
+  if (tokenSecurityRequests.size > 2_000) {
+    for (const [key, timestamps] of tokenSecurityRequests) {
+      if (!timestamps.some(ts => now - ts < TOKEN_SECURITY_WINDOW_MS)) tokenSecurityRequests.delete(key);
+    }
+  }
+  return true;
+}
 const BASE58_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const MINT_REQUIRED_CHECKS = ["mint-authority", "freeze-authority", "token-2022-extensions"];
 
@@ -42,6 +74,16 @@ async function inspectMintSecurity(request, env) {
         creatorWalletHistory: "NOT_CHECKED"
       }
     }, 503);
+  }
+
+  const clientIp = request.headers.get("CF-Connecting-IP");
+  const cacheKey = clientIp ? `${clientIp}:${rpcUrl}:${mint}` : "";
+  if (cacheKey) {
+    const cached = mintSecurityCache.get(cacheKey);
+    if (cached && nowMs() - cached.cachedAt <= MINT_SECURITY_CACHE_TTL_MS) {
+      return json({ ...cached.body, cache: "HIT" });
+    }
+    if (cached) mintSecurityCache.delete(cacheKey);
   }
 
   const observedAt = new Date(nowMs()).toISOString();
@@ -111,7 +153,7 @@ async function inspectMintSecurity(request, env) {
     { now: Date.parse(observedAt) }
   );
 
-  return json({
+  const result = {
     ok: true,
     mint,
     observedAt,
@@ -134,7 +176,12 @@ async function inspectMintSecurity(request, env) {
       creatorWalletHistory: "NOT_CHECKED"
     },
     source: "Solana mainnet RPC"
-  });
+  };
+  if (cacheKey) {
+    if (mintSecurityCache.size >= 200) mintSecurityCache.delete(mintSecurityCache.keys().next().value);
+    mintSecurityCache.set(cacheKey, { cachedAt: nowMs(), body: result });
+  }
+  return json(result);
 }
 
 async function mintConfluence(env, mint, now) {
@@ -177,6 +224,7 @@ async function mintConfluence(env, mint, now) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (!allowedOrigin(request)) return json({ error: "origin_not_allowed" }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     if (url.pathname === "/health") return json({
@@ -188,7 +236,18 @@ export default {
       tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
       rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL)
     });
-    if (url.pathname === "/token-security") return inspectMintSecurity(request, env);
+    if (url.pathname === "/token-security") {
+      if (!consumeTokenSecurityBudget(request)) {
+        return json({
+          ok: false,
+          error: "token_security_rate_limited",
+          retryAfterSeconds: 60,
+          securityVerdict: "UNKNOWN",
+          message: "This client exceeded the best-effort per-isolate mint-inspection request budget."
+        }, 429);
+      }
+      return inspectMintSecurity(request, env);
+    }
     if (url.pathname !== "/dashboard") return json({ error: "not_found" }, 404);
     try {
       const now = nowMs(), since = now - 15 * 60 * 1000;

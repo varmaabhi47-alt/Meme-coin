@@ -119,3 +119,19 @@ Required Cloudflare Worker secret:
 - `HELIUS_RPC_URL` — the Helius Solana mainnet RPC URL. Set it with `npx wrangler secret put HELIUS_RPC_URL --config memeradar-v6-public/wrangler.toml`.
 
 The workflow refuses to deploy if any required credential is missing. Never put the RPC URL or API token in source code, workflow YAML, or a public issue. This workflow deploys only the public read API; it does not change the State API Worker or D1 schema.
+
+
+## V6 dashboard security integration
+
+The production Pages dashboard exposes the V6 wallet/D1 dashboard at `/api/v6/dashboard` and finalized Solana mint-controls at `/api/v6/token-security?mint=<solana-mint>`. Both routes redirect to the read-only `memeradar-v6-public` Worker to avoid same-zone Pages-to-Worker subrequest error 1042.
+
+The active dashboard view is V6 security intelligence. Legacy V5 and paper-trading interfaces remain in the repository for historical reference but are not started or shown as the active product. No trade execution or wallet signing is enabled.
+
+The public mint-security endpoint:
+- Allows browser CORS only from `https://memeradar-v4.pages.dev`.
+- Applies a best-effort per-isolate limit of 20 mint-inspection requests per client IP per minute.
+- Reuses successful mint observations for 15 seconds per client IP, RPC URL and mint.
+- Keeps the overall token verdict `UNKNOWN` until liquidity/LP control, holders, sellability and creator history are checked.
+- Surfaces RPC failures and rate limits rather than translating them into a safety PASS.
+
+The in-memory request budget is an abuse guardrail, not a globally coordinated quota. Configure Cloudflare-level rate limiting before treating this public endpoint as resistant to distributed abuse.
