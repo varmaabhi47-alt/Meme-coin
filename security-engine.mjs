@@ -391,6 +391,216 @@ export function buildRaydiumCpmmPoolEvidence({
 }
 
 
+
+/**
+ * Reconcile Raydium CPMM Burn & Earn lock states with the shared LP escrow
+ * token account and each transferable Fee Key NFT. accountBatch must be one
+ * getMultipleAccounts(jsonParsed) snapshot containing every address listed in
+ * accountAddresses. The lock records are re-decoded from that same snapshot.
+ *
+ * This function is deliberately fail-closed: missing, stale, partial, or
+ * inconsistent observations remain UNKNOWN rather than being treated as proof.
+ */
+export function buildRaydiumCpLockControlEvidence({
+  lockAudit,
+  accountBatch,
+  accountAddresses = [],
+  escrowAddress,
+  feeKeyLargestAccounts = {},
+  verificationError = null,
+  source = 'Solana RPC + official Raydium locking CPI account constraints',
+  observedAt = new Date().toISOString(),
+  now = Date.now()
+} = {}) {
+  const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const authority = RAYDIUM_LP_LOCK_AUTHORITY_ID;
+  const batchSlot = Number(accountBatch?.context?.slot);
+  const batchSlotValid = Number.isSafeInteger(batchSlot) && batchSlot > 0;
+  const rows = Array.isArray(accountBatch?.value) ? accountBatch.value : [];
+  const addresses = Array.isArray(accountAddresses) ? accountAddresses : [];
+  const accountMap = new Map(addresses.map((address, index) => [String(address), rows[index] || null]));
+  const errors = [];
+  let freshLockAudit = null;
+  let escrow = null;
+  const feeKeys = [];
+
+  const largestEntries = Object.entries(feeKeyLargestAccounts || {});
+  const requiredSlots = [Number(lockAudit?.slot)];
+  for (const [, response] of largestEntries) requiredSlots.push(Number(response?.context?.slot));
+  const minRequiredSlot = requiredSlots.every(value => Number.isSafeInteger(value) && value > 0)
+    ? Math.max(...requiredSlots) : null;
+
+  if (verificationError) errors.push(String(verificationError));
+  if (!lockAudit?.supported || !Array.isArray(lockAudit?.locks) || !lockAudit.locks.length) {
+    errors.push('The initial lock-state scan is missing, incomplete, or contains no verified lock records');
+  }
+  if (!batchSlotValid || !Array.isArray(accountBatch?.value) || rows.length !== addresses.length) {
+    errors.push('The final account snapshot is missing a valid context slot or does not contain every requested account');
+  }
+  if (minRequiredSlot === null || (batchSlotValid && batchSlot < minRequiredSlot)) {
+    errors.push('The final account snapshot is older than one or more source observations');
+  }
+  if (largestEntries.length > 10) errors.push('Fee Key verification exceeded the conservative per-pool lookup cap of 10 NFTs');
+
+  if (batchSlotValid && rows.length === addresses.length && lockAudit?.locks?.length) {
+    const lockRows = lockAudit.locks.map(lock => ({
+      pubkey: lock.address,
+      account: accountMap.get(String(lock.address))
+    }));
+    freshLockAudit = buildRaydiumCpLockEvidence({
+      programAccounts: { context: { slot: batchSlot }, value: lockRows },
+      poolAddress: lockAudit.locks[0].poolAddress,
+      lpMint: lockAudit.locks[0].lpMint,
+      deriveLockPda: feeNftMint => {
+        const found = lockAudit.locks.find(lock => lock.feeNftMint === feeNftMint);
+        return found?.address || '';
+      },
+      source,
+      observedAt,
+      now
+    });
+    if (!freshLockAudit.supported || freshLockAudit.locks.length !== lockAudit.locks.length) {
+      errors.push('One or more lock-state accounts failed revalidation in the final common-slot snapshot');
+    }
+  }
+
+  const firstLock = freshLockAudit?.locks?.[0] || lockAudit?.locks?.[0];
+  const lpMint = firstLock?.lpMint || null;
+  const totalLocked = freshLockAudit?.totalLockedLpAmountRaw ?? '0';
+
+  const escrowAccount = escrowAddress ? accountMap.get(String(escrowAddress)) : null;
+  const escrowInfo = escrowAccount?.data?.parsed?.info;
+  const escrowValid = Boolean(
+    escrowAccount?.owner === tokenProgram &&
+    escrowAccount?.data?.parsed?.type === 'account' &&
+    escrowInfo?.owner === authority &&
+    escrowInfo?.mint === lpMint &&
+    escrowInfo?.state === 'initialized' &&
+    typeof escrowInfo?.tokenAmount?.amount === 'string'
+  );
+  if (!escrowValid) {
+    errors.push('The shared LP escrow ATA is missing or its token-program owner, authority, mint, or parsed balance is invalid');
+  } else {
+    escrow = {
+      address: String(escrowAddress),
+      owner: escrowInfo.owner,
+      mint: escrowInfo.mint,
+      amountRaw: escrowInfo.tokenAmount.amount,
+      decimals: escrowInfo.tokenAmount.decimals
+    };
+    if (BigInt(escrow.amountRaw) !== BigInt(totalLocked)) {
+      errors.push('The shared LP escrow balance does not exactly equal the sum of verified locked_lp_amount values');
+    }
+  }
+
+  for (const [mint, response] of largestEntries) {
+    const mintAccount = accountMap.get(String(mint));
+    const mintInfo = mintAccount?.data?.parsed?.info;
+    const top = Array.isArray(response?.value) ? response.value[0] : null;
+    const tokenAccount = top?.address ? accountMap.get(String(top.address)) : null;
+    const tokenInfo = tokenAccount?.data?.parsed?.info;
+    const mintValid = Boolean(
+      mintAccount?.owner === tokenProgram &&
+      mintAccount?.data?.parsed?.type === 'mint' &&
+      mintInfo?.decimals === 0 &&
+      String(mintInfo?.supply) === '1' &&
+      mintInfo?.mintAuthority === authority
+    );
+    const holderValid = Boolean(
+      top && String(top.amount) === '1' && top.decimals === 0 &&
+      tokenAccount?.owner === tokenProgram &&
+      tokenAccount?.data?.parsed?.type === 'account' &&
+      tokenInfo?.mint === mint &&
+      tokenInfo?.state === 'initialized' &&
+      String(tokenInfo?.tokenAmount?.amount) === '1' &&
+      typeof tokenInfo?.owner === 'string' && tokenInfo.owner.length > 0
+    );
+    if (!mintValid || !holderValid) {
+      errors.push('Fee Key ' + mint + ' failed unique-NFT mint or current-holder account validation');
+    }
+    feeKeys.push({
+      mint,
+      decimals: mintInfo?.decimals ?? null,
+      supplyRaw: mintInfo?.supply == null ? null : String(mintInfo.supply),
+      mintAuthority: mintInfo?.mintAuthority ?? null,
+      tokenAccount: top?.address ?? null,
+      currentHolder: holderValid ? tokenInfo.owner : null,
+      verified: mintValid && holderValid
+    });
+  }
+
+  const allFeeKeysVerified = feeKeys.length > 0 && feeKeys.every(item => item.verified) &&
+    feeKeys.length === (freshLockAudit?.locks?.length || 0);
+  if (!allFeeKeysVerified) errors.push('Not every verified lock record has a uniquely validated Fee Key NFT and current holder');
+
+  const supported = Boolean(
+    !verificationError &&
+    freshLockAudit?.supported &&
+    escrowValid &&
+    escrow &&
+    BigInt(escrow.amountRaw) === BigInt(totalLocked) &&
+    allFeeKeysVerified &&
+    errors.length === 0 &&
+    BigInt(totalLocked) > 0n &&
+    batchSlotValid
+  );
+  const reason = supported
+    ? 'Every CPMM lock record was revalidated at the final RPC snapshot; the shared lock-authority LP escrow balance exactly matches aggregate locked LP, and every Fee Key is a one-of-one SPL NFT with a validated current holder'
+    : errors.join('; ') || 'The available observations do not establish complete LP lock control';
+
+  const evidenceRef = batchSlotValid && lpMint
+    ? 'slot:' + batchSlot + ':raydium-cpmm-lock-control:' + lpMint
+    : null;
+  const evidence = [
+    createSecurityEvidence({
+      check: 'raydium-cp-lock-escrow',
+      status: supported ? 'PASS' : 'UNKNOWN',
+      source: batchSlotValid ? source : null,
+      observedAt: batchSlotValid ? observedAt : null,
+      evidenceRef,
+      reason,
+      confidence: supported ? 0.98 : 0,
+      maxAgeMs: 2 * 60_000,
+      now
+    }),
+    createSecurityEvidence({
+      check: 'raydium-cp-fee-key',
+      status: supported ? 'PASS' : 'UNKNOWN',
+      source: batchSlotValid ? source : null,
+      observedAt: batchSlotValid ? observedAt : null,
+      evidenceRef,
+      reason,
+      confidence: supported ? 0.98 : 0,
+      maxAgeMs: 2 * 60_000,
+      now
+    }),
+    createSecurityEvidence({
+      check: 'lp-control',
+      status: supported ? 'PASS' : 'UNKNOWN',
+      source: batchSlotValid ? source : null,
+      observedAt: batchSlotValid ? observedAt : null,
+      evidenceRef,
+      reason,
+      confidence: supported ? 0.98 : 0,
+      maxAgeMs: 2 * 60_000,
+      now
+    })
+  ];
+
+  return {
+    supported,
+    status: supported ? 'PASS' : 'UNKNOWN',
+    slot: batchSlotValid ? batchSlot : null,
+    escrow,
+    feeKeys,
+    locks: freshLockAudit?.locks || [],
+    totalLockedLpAmountRaw: String(totalLocked),
+    errors,
+    reason,
+    evidence
+  };
+}
+
 // Raydium Burn & Earn / CPMM LP-lock references.
 // Program IDs, PDA seeds and the CPMM lock-state field layout are corroborated
 // by the official Raydium SDK V2 and Raydium's raydium-cpi state definitions.
