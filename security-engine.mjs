@@ -754,7 +754,7 @@ export function buildRaydiumCpLockEvidence({
         source: rows.length ? source : null,
         observedAt: rows.length && slotValid ? observedAt : null,
         evidenceRef: rows.length ? ref : null,
-        reason: 'A decoded lock-state record is not sufficient: verify it against a live mainnet fixture, reconcile the shared escrow LP balance and validate the Fee Key mint/account before claiming permanent pool-level lock coverage',
+        reason: 'A decoded lock-state record is not sufficient: one mainnet fixture validates a common-slot escrow identity, but nonzero-unclaimed accounting and Fee Key current-holder validation remain required before claiming permanent pool-level lock coverage',
         now
       })
     ]
