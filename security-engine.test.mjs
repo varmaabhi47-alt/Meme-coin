@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { PublicKey } from '@solana/web3.js';
 import { createSecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 
 const NOW = Date.parse('2026-12-08T12:00:00.000Z');
@@ -362,4 +363,106 @@ test('Raydium CPMM lock parser rejects wrong owner, discriminator, pool, LP mint
   assert.equal(run(base, 'different-pool').supported, false);
   assert.equal(run(base, key, 'different-lp-mint').supported, false);
   assert.equal(run(base, key, key, () => 'different-pda').supported, false);
+});
+
+
+test('Raydium CPMM lock control requires common-slot escrow reconciliation and one-of-one Fee Key ownership', async () => {
+  const {
+    buildRaydiumCpLockEvidence,
+    buildRaydiumCpLockControlEvidence,
+    RAYDIUM_LP_LOCK_PROGRAM_ID,
+    RAYDIUM_LP_LOCK_AUTHORITY_ID
+  } = await import('./security-engine.mjs');
+  const key = fill => new PublicKey(Buffer.alloc(32, fill)).toBase58();
+  const poolAddress = key(1);
+  const lpMint = key(2);
+  const feeNftMint = key(3);
+  const lockedOwner = key(4);
+  const lockAddress = key(5);
+  const escrowAddress = key(6);
+  const feeKeyTokenAccount = key(7);
+  const state = Buffer.alloc(256);
+  createHash('sha256').update('account:LockedCpLiquidityState').digest().subarray(0, 8).copy(state, 0);
+  state.writeBigUInt64LE(900n, 8);
+  state.writeBigUInt64LE(0n, 16);
+  state.writeBigUInt64LE(0n, 24);
+  state.writeBigUInt64LE(1000n, 32);
+  state.writeBigUInt64LE(7n, 56);
+  new PublicKey(poolAddress).toBuffer().copy(state, 64);
+  new PublicKey(feeNftMint).toBuffer().copy(state, 96);
+  new PublicKey(lockedOwner).toBuffer().copy(state, 128);
+  new PublicKey(lpMint).toBuffer().copy(state, 160);
+
+  const lockRow = {
+    pubkey: lockAddress,
+    account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [state.toString('base64'), 'base64'] }
+  };
+  const lockAudit = buildRaydiumCpLockEvidence({
+    programAccounts: { context: { slot: 12345 }, value: [lockRow] },
+    poolAddress, lpMint, deriveLockPda: () => lockAddress,
+    observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(lockAudit.supported, true);
+
+  const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const escrowAccount = {
+    owner: tokenProgram,
+    data: { parsed: { type: 'account', info: {
+      owner: RAYDIUM_LP_LOCK_AUTHORITY_ID,
+      mint: lpMint,
+      state: 'initialized',
+      tokenAmount: { amount: '900', decimals: 6 }
+    } } }
+  };
+  const feeMintAccount = {
+    owner: tokenProgram,
+    data: { parsed: { type: 'mint', info: {
+      mintAuthority: RAYDIUM_LP_LOCK_AUTHORITY_ID,
+      supply: '1',
+      decimals: 0
+    } } }
+  };
+  const feeTokenAccount = {
+    owner: tokenProgram,
+    data: { parsed: { type: 'account', info: {
+      owner: key(8),
+      mint: feeNftMint,
+      state: 'initialized',
+      tokenAmount: { amount: '1', decimals: 0 }
+    } } }
+  };
+  const accountAddresses = [escrowAddress, lockAddress, feeNftMint, feeKeyTokenAccount];
+  const accountBatch = {
+    context: { slot: 12346 },
+    value: [escrowAccount, lockRow.account, feeMintAccount, feeTokenAccount]
+  };
+  const feeKeyLargestAccounts = {
+    [feeNftMint]: { context: { slot: 12346 }, value: [{ address: feeKeyTokenAccount, amount: '1', decimals: 0 }] }
+  };
+  const options = {
+    lockAudit, accountBatch, accountAddresses, escrowAddress,
+    feeKeyLargestAccounts, observedAt: new Date(NOW).toISOString(), now: NOW
+  };
+  const verified = buildRaydiumCpLockControlEvidence(options);
+  assert.equal(verified.status, 'PASS');
+  assert.equal(verified.escrow.amountRaw, '900');
+  assert.equal(verified.feeKeys[0].verified, true);
+  assert.equal(verified.evidence.find(item => item.check === 'lp-control').status, 'PASS');
+
+  const mismatchedEscrow = structuredClone(accountBatch);
+  mismatchedEscrow.value[0].data.parsed.info.tokenAmount.amount = '899';
+  const mismatch = buildRaydiumCpLockControlEvidence({ ...options, accountBatch: mismatchedEscrow });
+  assert.equal(mismatch.status, 'UNKNOWN');
+  assert.equal(mismatch.evidence.find(item => item.check === 'lp-control').status, 'UNKNOWN');
+
+  const wrongFeeSupply = structuredClone(accountBatch);
+  wrongFeeSupply.value[2].data.parsed.info.supply = '2';
+  const badFeeKey = buildRaydiumCpLockControlEvidence({ ...options, accountBatch: wrongFeeSupply });
+  assert.equal(badFeeKey.status, 'UNKNOWN');
+
+  const staleSnapshot = buildRaydiumCpLockControlEvidence({
+    ...options,
+    accountBatch: { ...accountBatch, context: { slot: 12344 } }
+  });
+  assert.equal(staleSnapshot.status, 'UNKNOWN');
 });
