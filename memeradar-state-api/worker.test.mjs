@@ -35,3 +35,24 @@ test('Helius webhook requires configured auth header and accepts only allowliste
  assert.equal(rejectedTime.status,200);const timeResult=await rejectedTime.json();assert.equal(timeResult.stored,0);assert.equal(timeResult.invalidTimestamp,1);
  const accepted=await worker.fetch(new Request('https://worker.test/webhook/helius',{method:'POST',headers:{Authorization:'Bearer webhook-secret','Content-Type':'application/json'},body:JSON.stringify(body)}),env);assert.equal(accepted.status,200);assert.equal((await accepted.json()).stored,1);
 });
+
+
+test('legacy /public-state portfolio reads require bearer authentication',async()=>{
+ const DB=mockDb(),env={DB,BOT_SYNC_SECRET:'secret'};
+ const denied=await worker.fetch(new Request('https://worker.test/public-state'),env);
+ assert.equal(denied.status,401);
+ assert.equal((await denied.json()).error,'unauthorized');
+ const allowed=await worker.fetch(new Request('https://worker.test/public-state',{headers:{Authorization:'Bearer secret'}}),env);
+ assert.equal(allowed.status,200);
+ const body=await allowed.json();
+ assert.equal(body.ok,true);
+ assert.equal(body.portfolio.cashUsd,100);
+});
+
+test('state API health identifies trading as disabled',async()=>{
+ const response=await worker.fetch(new Request('https://worker.test/health'),{});
+ const body=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(body.trading,'disabled');
+ assert.equal(body.mode,'wallet-ingestion-and-read-only-intelligence');
+});
