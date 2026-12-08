@@ -160,3 +160,34 @@ At head `b6ff6321c04a6a72748199d7b376897be58855ec`, GitHub Actions completed suc
 - **V5.1 upgrade checks** — success.
 
 The V6 verification job's `Run syntax and test suite` step completed with success. This validates the repository test suite on that commit; it does not prove live RPC behavior, LP-lock coverage, or production readiness.
+
+
+## Implementation research — Raydium CPMM Burn & Earn / LP Lock
+
+Official Raydium material and the official Raydium SDK V2 were inspected before attempting an adapter.
+
+Verified from the official SDK:
+- Mainnet lock program: `LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE`.
+- Lock authority program: `3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH`.
+- The CPMM lock-state PDA is derived with seeds `["locked_liquidity", nftMint]` under the lock program.
+- The lock instruction references the pool ID, LP mint, user LP vault, lock LP vault, pool vaults, metadata account and lock-state PDA.
+- The SDK derives the lock LP vault as the associated token account for the LP mint owned by the lock-authority program.
+- The SDK's harvest path reads the lock PDA and lock LP vault, and uses the lock NFT account to authorize fee collection.
+
+Important limits:
+- Raydium's current official program-address reference explicitly says the Burn & Earn / LP Lock program source is not publicly available. It recommends verification against live API/on-chain bytecode and archived IDLs.
+- The official SDK exposes the PDA derivation and instruction account list, but the inspected SDK files do not publish the lock-state account's complete serialized field layout or a verified unlock/withdrawal rule.
+- A balance in the lock-authority ATA alone is not sufficient proof: tokens could be transferred there without a valid corresponding lock state. A lock PDA existing alone is also insufficient without validating its owner, discriminator/layout, pool, LP mint, lock amount and the matching vault balance.
+- The lock NFT and fee-harvest flow are documented by the SDK, but they do not by themselves establish a generic timed expiry field. We must not infer a permanent lock or a timed lock from the name or NFT metadata.
+
+Decision:
+- No LP-lock parser or PASS verdict was added. `lp-control` remains UNKNOWN until the account layout and withdrawal semantics are independently verified against the current on-chain IDL/bytecode and real RPC fixtures.
+- Next safe step is to obtain and pin the current Lock program IDL/account discriminator and validate its fields against a real mainnet account at a known RPC slot. If that cannot be verified, keep the current fail-closed behavior.
+- No live transaction, signing, deployment, secret, Worker, D1 or Telegram change was made.
+
+Research references:
+- Raydium official program-address reference: https://github.com/raydium-io/raydium-docs-v1/blob/main/reference/program-addresses.mdx
+- Raydium SDK V2 CPMM PDA derivation: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/pda.ts
+- Raydium SDK V2 CPMM lock instruction: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/instruction.ts
+- Raydium SDK V2 CPMM lock method: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/cpmm.ts
+- Raydium SDK V2 program IDs: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/common/programId.ts
