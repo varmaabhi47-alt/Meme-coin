@@ -1,0 +1,35 @@
+name: Raydium CLMM live lock fixture (read-only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout security-first branch
+        uses: actions/checkout@v5
+        with:
+          ref: security-first-v6
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install project dependencies
+        run: npm install
+      - name: Collect live mainnet CLMM lock fixture
+        run: npm run inspect:raydium-clmm-lock-fixture
+        env:
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL || 'https://solana-rpc.publicnode.com' }}
+      - name: Upload raw on-chain fixture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: raydium-clmm-lock-fixture
+          path: artifacts/raydium-clmm-lock-fixture.json
+          if-no-files-found: warn
+          retention-days: 14
