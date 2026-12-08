@@ -589,6 +589,24 @@ export default {
       try { return json(await inspectCoinIntelligence(mint,env)); }
       catch(error) { return json({ok:false,simulated:false,mint,error:"coin_intelligence_failed",detail:String(error?.message||error),report:aggregateEvidence({mint,evidence:[],requiredChecks:REQUIRED_COIN_CHECKS})},502); }
     }
+    if (url.pathname === "/evidence") {
+      const mint = String(url.searchParams.get("mint") || "").trim();
+      if (!BASE58_MINT.test(mint)) return json({ ok: false, error: "invalid_solana_mint_address" }, 400);
+      try {
+        const rows = await env.DB.prepare(
+          "SELECT observed_at,verdict,evidence_json,source_status_json FROM coin_evidence_snapshots WHERE mint=? ORDER BY observed_at DESC LIMIT 50"
+        ).bind(mint).all();
+        const snapshots = (rows.results || []).map(row => {
+          let evidence = null, sourceStatus = null;
+          try { evidence = JSON.parse(row.evidence_json); } catch {}
+          try { sourceStatus = JSON.parse(row.source_status_json); } catch {}
+          return { observedAt: row.observed_at, verdict: row.verdict, evidence, sourceStatus };
+        });
+        return json({ ok: true, simulated: false, mint, count: snapshots.length, snapshots });
+      } catch (error) {
+        return json({ ok: false, error: "evidence_history_unavailable", detail: String(error?.message || error) }, 503);
+      }
+    }
     if (url.pathname === "/token-security") {
       if (!consumeTokenSecurityBudget(request)) {
         return json({
