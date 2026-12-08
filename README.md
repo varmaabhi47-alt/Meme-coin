@@ -90,6 +90,36 @@ The raw JSON artifact is retained in GitHub Actions for 14 days. It contains pub
 
 Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. Enter a pool address to inspect that pool, or leave it blank for a bounded global sample. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
 
+## V6.2 coin intelligence pipeline (feature branch / pending production deployment)
+
+PR #19 adds the first connected coin-first pipeline:
+- DexScreener latest Solana token-profile discovery and per-mint pair/liquidity observations.
+- Finalized Solana RPC mint-account, token-supply and largest-token-account observations.
+- A unified evidence ledger with source, timestamp, reference, freshness, confidence and explicit unresolved checks.
+- A conservative verdict: `HIGH_RISK` for evidence-backed failures, `INSUFFICIENT_EVIDENCE` when any required evidence is missing/stale, and `NO_CRITICAL_FLAGS` only when all configured checks pass. It never emits `SAFE`.
+- D1 persistence for discovery records and time-stamped evidence snapshots.
+- A five-minute Cloudflare Cron monitor that processes up to five due candidates per run.
+- Deduplicated Telegram HIGH_RISK alerts that include the report evidence ledger and dashboard link.
+- Dashboard mint lookup, latest-token discovery and stored evidence-history views.
+
+### Current coverage boundary — do not overstate
+
+This is an initial end-to-end data path, not completion of every intelligence engine. The following checks intentionally remain `UNKNOWN` until their adapters are implemented and validated:
+- LP locker/burn and pool-vault control for each supported pool type (the repository has Raydium layout/lock research helpers, but they are not yet fully wired into this per-coin pipeline).
+- Beneficial-owner holder concentration (largest token accounts are retrieved, but owner/LP-vault resolution is not yet complete).
+- Sellability/exit simulation.
+- Creator deployment history and developer behaviour.
+- Funding links, realized wallet PnL, clusters, bundle/sniper attribution and wash-trade detection.
+- Whale exits and longitudinal liquidity behaviour.
+
+DexScreener token profiles are discovery candidates, not a canonical on-chain launch event feed. A reliable independent launch-event feed still needs a verified program-event/webhook adapter and replay/backfill validation. No unknown check is counted as a pass.
+
+### New Worker configuration
+
+The public Worker needs the existing `HELIUS_RPC_URL` secret. Telegram alerting additionally requires Cloudflare Worker secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; do not share their values in chat or commit them. The deploy workflow applies the D1 migration before deploying and enables a five-minute Cron trigger. The scheduled job is bounded to five coin reports per run.
+
+The deploy workflow remains manual and must be run after PR #19 is reviewed/merged. The Worker is not production-updated merely because the Pages preview builds successfully.
+
 ## Deployment status
 
 PR #11 is merged into `main`. Cloudflare confirms that the production Pages project `memeradar-v4` successfully deployed commit `d77661afdda3c08becb80bd03f9dbdf1c341df5a` from `main` on 2026-12-08; the canonical production deployment completed successfully. This verifies the dashboard Pages deployment, not the backend services.\n\nThe Cloudflare Worker inventory shows `memeradar-state-api` last modified on 2026-11-26 and `memeradar-v6-public` last modified on 2026-11-26, before the V6 security-first merge. They have not yet been redeployed from the merged V6 source. The existing D1 database was queried read-only and contains the expected application tables: `curated_smart_wallets`, `portfolio_state`, `smart_wallet_buys` and `token_gate_status` (plus Cloudflare's internal `_cf_KV` table); this confirms table presence, not that every migration or data path is correct. The current repository State API source still exposes legacy portfolio/trading-era behavior and must be refactored and reviewed before any redeployment. End-to-end webhook ingestion and Telegram delivery also need separate verification. Do not call the full platform production-ready until the Workers, D1 schema/data, webhook ingestion and Telegram path are checked together.
