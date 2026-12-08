@@ -25,6 +25,8 @@ const CLMM_POOL_ACCOUNT_SIZE = 1544;
 const POSITION_SEED = 'position';
 const LOCKED_POSITION_SEED = 'locked_position';
 const MAX_LOCKS = 8;
+const REQUESTED_POOL = String(process.env.RAYDIUM_POOL_ADDRESS || '').trim();
+if (REQUESTED_POOL) new PublicKey(REQUESTED_POOL);
 let rpcId = 0;
 let lastRpcAt = 0;
 
@@ -192,12 +194,14 @@ function decodePool(row) {
 async function main() {
   const [authority] = PublicKey.findProgramAddressSync([Buffer.from(LOCK_AUTHORITY_SEED)], LOCK_PROGRAM);
   const discriminator58 = base58(Buffer.from(RAYDIUM_CLMM_LOCK_LAYOUT.discriminatorHex, 'hex'));
+  const scanFilters = [
+    { dataSize: RAYDIUM_CLMM_LOCK_LAYOUT.accountSize },
+    { memcmp: { offset: 0, bytes: discriminator58 } }
+  ];
+  if (REQUESTED_POOL) scanFilters.push({ memcmp: { offset: 41, bytes: REQUESTED_POOL } });
   const scan = await rpc('getProgramAccounts', [RAYDIUM_CLMM_LOCK_LAYOUT.programId, {
     encoding: 'base64', commitment: 'confirmed', withContext: true,
-    filters: [
-      { dataSize: RAYDIUM_CLMM_LOCK_LAYOUT.accountSize },
-      { memcmp: { offset: 0, bytes: discriminator58 } }
-    ]
+    filters: scanFilters
   }]);
   const rows = (scan.value || []).slice(0, MAX_LOCKS);
   const locks = [];
@@ -216,7 +220,8 @@ async function main() {
       splToken: TOKEN_PROGRAM_ID.toBase58(),
       token2022: TOKEN_2022_PROGRAM_ID.toBase58()
     },
-    scan: { slot: scan.context?.slot ?? null, matchingAccountCount: (scan.value || []).length, inspectedCount: rows.length },
+    requestedPool: REQUESTED_POOL || null,
+    scan: { slot: scan.context?.slot ?? null, matchingAccountCount: (scan.value || []).length, inspectedCount: rows.length, truncated: (scan.value || []).length > rows.length },
     derivedLockAuthority: authority.toBase58(),
     locks,
     verdict: 'UNKNOWN',
@@ -232,6 +237,7 @@ async function main() {
   await fs.writeFile('artifacts/raydium-clmm-lock-fixture.json', JSON.stringify(artifact, null, 2) + '\n');
   console.log(JSON.stringify({
     rpcSource: RPC_SOURCE, scanSlot: artifact.scan.slot,
+    requestedPool: artifact.requestedPool,
     matchingLocks: artifact.scan.matchingAccountCount,
     inspected: locks.length, custodyPass: locks.filter(x => x.custody?.status === 'PASS').length,
     feeKeyVerified: locks.filter(x => x.feeKey?.verified).length,
