@@ -10,6 +10,7 @@
  * No wallet, signing, transaction construction, submission, or trading.
  */
 import fs from 'node:fs/promises';
+import { decodeBase58, buildPoolEscrowReconciliations } from './lib/raydium-lock-accounting.mjs';
 import { PublicKey } from '@solana/web3.js';
 import {
   buildRaydiumCpmmPoolEvidence,
@@ -119,75 +120,6 @@ function keyString(key) {
   if (typeof key === 'string') return key;
   if (key && typeof key.pubkey === 'string') return key.pubkey;
   return key?.pubkey?.toBase58?.() || String(key || '');
-}
-
-function decodeBase58(value) {
-  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-  let number = 0n;
-  for (const char of String(value || '')) {
-    const digit = alphabet.indexOf(char);
-    if (digit < 0) throw new Error('Invalid base58 instruction data');
-    number = number * 58n + BigInt(digit);
-  }
-  const bytes = [];
-  while (number > 0n) {
-    bytes.unshift(Number(number & 255n));
-    number >>= 8n;
-  }
-  let leadingZeroes = 0;
-  while (leadingZeroes < String(value || '').length && value[leadingZeroes] === '1') leadingZeroes++;
-  return Buffer.from([...new Array(leadingZeroes).fill(0), ...bytes]);
-}
-
-function buildPoolEscrowReconciliations({
-  accountKeys = [],
-  preTokenBalances = [],
-  postTokenBalances = [],
-  lockProgramInstructions = []
-} = {}) {
-  // Lockr CPMM CollectCpFees account order: pool=6, LP mint=7, escrow=14.
-  const groups = new Map();
-  for (const instruction of lockProgramInstructions) {
-    const accounts = instruction.accounts || [];
-    let data;
-    try { data = decodeBase58(instruction.data); } catch { continue; }
-    if (data.length < 16 || !data.subarray(0, 8).equals(Buffer.from('081e33c7d1b8f785', 'hex'))) continue;
-    const poolAddress = accounts[6];
-    const lpMint = accounts[7];
-    const escrowAddress = accounts[14];
-    if (!poolAddress || !lpMint || !escrowAddress) continue;
-    const key = [poolAddress, lpMint, escrowAddress].join(':');
-    if (!groups.has(key)) groups.set(key, {
-      poolAddress, lpMint, escrowAddress, collectInstructionCount: 0, collectAmountRaw: 0n
-    });
-    const group = groups.get(key);
-    group.collectInstructionCount++;
-    group.collectAmountRaw += data.readBigUInt64LE(8);
-  }
-
-  return [...groups.values()].map(group => {
-    const accountIndex = accountKeys.indexOf(group.escrowAddress);
-    const pre = tokenBalanceForAccount(preTokenBalances, accountIndex, group.lpMint);
-    const post = tokenBalanceForAccount(postTokenBalances, accountIndex, group.lpMint);
-    const balancesValid = accountIndex >= 0 && pre?.rawAmount != null && post?.rawAmount != null;
-    const escrowDecreaseRaw = balancesValid
-      ? (BigInt(pre.rawAmount) - BigInt(post.rawAmount)).toString()
-      : null;
-    const collectAmountRaw = group.collectAmountRaw.toString();
-    return {
-      poolAddress: group.poolAddress,
-      lpMint: group.lpMint,
-      escrowAddress: group.escrowAddress,
-      collectInstructionCount: group.collectInstructionCount,
-      collectAmountRaw,
-      escrowAccountIndex: accountIndex >= 0 ? accountIndex : null,
-      escrowPreBalanceRaw: pre?.rawAmount ?? null,
-      escrowPostBalanceRaw: post?.rawAmount ?? null,
-      escrowDecreaseRaw,
-      status: !balancesValid ? 'UNKNOWN' :
-        escrowDecreaseRaw === collectAmountRaw ? 'MATCH' : 'MISMATCH'
-    };
-  });
 }
 
 function tokenBalanceForAccount(items, accountIndex, mint) {
