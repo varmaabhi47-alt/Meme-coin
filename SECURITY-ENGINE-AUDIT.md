@@ -229,10 +229,10 @@ References:
 
 ### Deliberate safety boundary
 - The lock-state parser emits `UNKNOWN` for its raw observation. The second-stage verifier can independently validate escrow-account identity and Fee Key NFTs, but `lp-control` deliberately remains `UNKNOWN` until the accounting relationship between the lock counters and escrow balance is proven.
-- No live RPC lock account has been fetched in this work session. Synthetic fixtures validate parser mechanics only, not the deployed account layout.
+- A live mainnet Raydium CPMM lock account, its pool account and shared escrow ATA have now been fetched and validated in a common final account snapshot. A compact real-chain fixture and regression test are checked into `test-fixtures/raydium-cpmm-live-lock.json`; this supplements, but does not replace, broader protocol validation.
 - Escrow observation is implemented on the development branch: derive the lock-authority ATA for the LP mint and validate its token-program owner, authority, mint and initialized state. The raw balance is recorded and compared with lock counters, but no equality formula is assumed.
 - Fee Key verification is implemented on the development branch: validate the SPL Token mint owner, zero decimals, one-token supply and lock-authority mint authority; then resolve the largest token account and validate its mint, amount and current holder. The Fee Key is transferable, so the current holder is not necessarily the original locker.
-- The state layout and discriminator are corroborated by Raydium's official `raydium-cpi` `states.rs`; the PDA seed and escrow ATA construction are corroborated by Raydium's official SDK V2. A live mainnet account fixture has not yet been independently inspected in this development session.
+- The state layout and discriminator are corroborated by Raydium's official `raydium-cpi` `states.rs`; the PDA seed and escrow ATA construction are corroborated by Raydium's official SDK V2. The first live mainnet fixture is captured and regression-tested; a nonzero-unclaimed case and current Fee Key holder are still outstanding.
 - A pool-filtered `getProgramAccounts` call is an additional RPC request. The bot routes it through the existing RPC guard and bypasses the local cache; actual provider credit cost and result size still need runtime measurement.
 - No production deployment, Worker/D1/Pages/Telegram change, secret change, transaction signing, or order execution occurred.
 
@@ -265,7 +265,7 @@ The prior audit treated the 256-byte CPMM lock-state schema as provisional becau
 
 This supersedes the earlier claim that the field layout was only sourced from a third-party IDL conversion. The current parser offsets and 256-byte size match Raydium's official interface definition.
 
-**Remaining validation boundary:** the source definition is now official, but we have not yet obtained a real mainnet `getProgramAccounts` result in this work session. The parser therefore still does not establish `lp-control` PASS. The deployed program's accounting equation must be established from authoritative program behavior and a live account/transaction fixture before comparing escrow balance to the `locked_lp_amount`, `claimed_lp_amount` and `unclaimed_lp_amount` counters. Fee Key mint and current-holder checks are now implemented; the Fee Key is transferable, so its current holder is not necessarily the original locker.
+**Remaining validation boundary:** the source definition is official and a real mainnet `getProgramAccounts` result plus common-slot escrow snapshot have been captured. One pool/one lock fixture with three successful `CollectCpFees` events shows the escrow balance equals `locked_lp_amount` when `unclaimed_lp_amount` is zero; each event's `delta_amount` equals the escrow LP-token decrease, and the cumulative deltas equal `claimed_lp_amount`. This is strong empirical evidence for that case, not proof of the general equation: no nonzero `unclaimed_lp_amount` case has been captured, and the current Fee Key holder remains unverified.
 
 Official sources:
 - https://github.com/raydium-io/raydium-cpi/blob/master/programs/locking-cpi/src/states.rs
@@ -287,7 +287,48 @@ The development branch now contains `buildRaydiumCpLockControlEvidence` and bot 
 - The escrow raw balance, `locked_lp_amount`, `claimed_lp_amount` and `unclaimed_lp_amount` are recorded side by side. The balance delta is diagnostic only; no reconciliation formula is promoted to a safety verdict.
 - Each Fee Key mint must be an SPL Token mint with zero decimals, raw supply `1`, and either the canonical lock authority or no remaining mint authority. Its largest token account must still hold exactly one token, have the expected mint, and expose a current holder.
 - To protect the free RPC budget, automatic Fee Key verification is capped at 10 unique Fee Key mints per pool. More than 10 keeps the verdict UNKNOWN. `getProgramAccounts` remains metered at 10 Helius credits; each `getTokenLargestAccounts` call is charged through the RPC guard at its configured standard weight.
-- `lp-control` deliberately remains UNKNOWN even when escrow-account identity and Fee Key checks pass. The published state contains claimed and unclaimed LP-fee counters; the authoritative equation relating those counters to the shared escrow balance has not been verified against deployed program logic and a live account/transaction fixture. Missing data, RPC errors, slot inconsistencies, or more than 10 Fee Keys also remain UNKNOWN.
+- `lp-control` deliberately remains UNKNOWN. The live sample supports `escrow balance = locked_lp_amount` for `unclaimed_lp_amount = 0`; the three observed `CollectCpFees` deltas reconcile exactly with escrow decreases and the cumulative claimed counter. The general nonzero-unclaimed equation and current Fee Key holder are not yet verified. Missing data, RPC errors, slot inconsistencies, or more than 10 Fee Keys also remain UNKNOWN.
 - Tests verify escrow-account identity, Fee Key validation, balance-delta reporting, invalid Fee Key supply and rejection of an older final snapshot while preserving `lp-control` UNKNOWN.
 
-**Validation boundary:** these are code paths and synthetic tests, not a live-chain verification report. This work session has not independently queried a real Raydium Burn & Earn pool and lock account. The PR must pass CI, and a real mainnet fixture must be checked before enabling any production reliance on the new verdict.
+**Validation boundary:** this branch now includes one real mainnet CPMM lock/escrow/transaction fixture and a regression test. It is not a broad protocol audit or production readiness sign-off: the sample has one lock state, zero unclaimed fees, and no verified current Fee Key holder. The PR must pass CI and additional live fixtures must be checked before enabling a positive pool-level lock verdict.
+
+
+## Live mainnet fixture — first CPMM Burn & Earn accounting sample
+
+A read-only GitHub Actions workflow (`Raydium CPMM live lock fixture (read-only)`) used the official public Solana mainnet RPC. The global scan at slot `479045297` returned 32,716 256-byte lock-state accounts matching the official discriminator, grouped into 24,164 distinct pool/LP pairs. The scan is a discovery result; each inspected candidate is separately checked for the CPMM pool owner/discriminator, state layout, pool ID, LP mint and Fee-Key-derived PDA.
+
+The first complete sample is stored in `test-fixtures/raydium-cpmm-live-lock.json`:
+
+- Pool: `5QeuZTe45piQgn6fVkDWCqPksb23NGrR4rWHskXvBkmQ`
+- LP mint: `93zYAACZR7LidH4q1RBoV1TBw98hbosnBfKnZR4fDMhg`
+- Lock state: `163ZFY2w2U7UZWsQARN3UF9ZPquvJ6wuxyG1tvoDo3g`
+- Fee Key mint: `9qaDrg372wh31YtgrB88ZvquzqLmpPWihLewFekDZucq`
+- Shared escrow ATA: `FzhzSemATJ179HMcXFXRrMgGXt9D78Cnf5ESZ9ebAGG5`
+- Common final account snapshot: slot `479045324`
+- `locked_lp_amount = 3,872,954,793,721`
+- `claimed_lp_amount = 320,671,324,748`
+- `unclaimed_lp_amount = 0`
+- Observed escrow token balance = `3,872,954,793,721` LP base units
+- Fee Key mint: classic SPL Token, supply `1`, decimals `0`, mint authority revoked, freeze authority revoked. The current token-account holder was not queried in this capture.
+
+Three successful `CollectCpFees` transactions were decoded from their `SettleCpFeeEvent` logs and transaction token-balance metadata:
+
+| Transaction slot | Event `delta_amount` | Escrow before | Escrow after |
+|---:|---:|---:|---:|
+| 470520136 | 43,647,173,189 | 4,193,626,118,469 | 4,149,978,945,280 |
+| 470559744 | 273,063,656,600 | 4,149,978,945,280 | 3,876,915,288,680 |
+| 470560984 | 3,960,494,959 | 3,876,915,288,680 | 3,872,954,793,721 |
+
+Observed arithmetic:
+
+1. Each event's `delta_amount` exactly equals the LP escrow decrease in that transaction.
+2. Each event's `locked_amount` equals that transaction's pre-collection escrow balance.
+3. The three `delta_amount` values sum exactly to the final `claimed_lp_amount` (`320,671,324,748`).
+4. The final escrow balance equals `locked_lp_amount` because the sampled `unclaimed_lp_amount` is zero.
+5. The earliest sampled pre-collection escrow balance equals final `locked_lp_amount + claimed_lp_amount`.
+
+This supports the interpretation that claimed LP fees are cumulatively tracked in `claimed_lp_amount` and leave the escrow, while the remaining locked LP amount matches the escrow in this sample. It does **not** establish what happens when `unclaimed_lp_amount` is nonzero, nor does one pool prove a universal protocol invariant. The engine therefore records candidate arithmetic deltas but leaves `lp-control` UNKNOWN.
+
+The first attempt to enumerate the Fee Key holder hit the official public RPC's HTTP 429 rate limit. The collector was adjusted to capture the lock-state/escrow/Fee-Key-mint snapshot first and defer holder enumeration. The one-sample fixture test checks the event deltas, escrow changes and claimed counter; it also asserts that the Fee Key current holder is not claimed as verified.
+
+The collector is available as `npm run inspect:raydium-lock-fixture` and through the `Raydium CPMM live lock fixture (read-only)` workflow. It uses no wallet, signing, transaction submission or trading.
