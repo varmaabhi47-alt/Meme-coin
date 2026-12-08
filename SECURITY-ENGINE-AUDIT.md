@@ -251,3 +251,26 @@ Research sources:
 - The bot RPC wrapper now accepts a per-method credit weight. The Raydium lock-state scan is charged as 10 credits in `RpcCreditGuard`; other standard account reads retain their configured 1-credit weight.
 - This prevents the new lock scan from silently undercounting monthly free-tier usage. The scan remains one additional metered request per supported CPMM candidate and must be monitored against the 1M monthly Helius Free allowance.
 - Helius source: https://www.helius.dev/blog/top-solana-rpcs-helius-vs-other-node-providers
+
+
+## Follow-up — official Raydium CPMM lock-state definition located
+
+The prior audit treated the 256-byte CPMM lock-state schema as provisional because the initial reference was a third-party conversion of Raydium's legacy IDL. A further source check found the state definition in Raydium's own official `raydium-cpi` repository:
+
+- `programs/locking-cpi/src/states.rs` defines `LockedCpLiquidityState` and its exact field order: four u64 values, one u128, one u64, four public keys, and eight u64 padding values.
+- The official `LEN` expression evaluates to 256 bytes including the 8-byte Anchor discriminator.
+- `programs/locking-cpi/src/context.rs` defines the CPMM lock-state PDA seeds as [`locked_liquidity`, Fee Key mint], and the escrow LP vault as the associated token account for the LP mint owned by the lock authority.
+- The official SDK V2 `src/raydium/cpmm/pda.ts` independently confirms the same PDA seed and derivation; `src/common/programId.ts` confirms the mainnet lock program and CPMM lock authority.
+- The discriminator bytes [25, 10, 238, 197, 207, 234, 73, 22] were independently recomputed as the first eight bytes of SHA-256(`account:LockedCpLiquidityState`).
+
+This supersedes the earlier claim that the field layout was only sourced from a third-party IDL conversion. The current parser offsets and 256-byte size match Raydium's official interface definition.
+
+**Remaining validation boundary:** the source definition is now official, but we have not yet obtained a real mainnet `getProgramAccounts` result in this work session. The parser therefore still does not establish `lp-control` PASS. Before any positive lock verdict, validate a live account and reconcile all lock records for the LP mint against the shared lock-authority escrow ATA balance; then validate each Fee Key mint (owner/program, decimals, supply and current token-account holder). The Fee Key is transferable, so its current holder is not necessarily the original locker.
+
+Official sources:
+- https://github.com/raydium-io/raydium-cpi/blob/master/programs/locking-cpi/src/states.rs
+- https://github.com/raydium-io/raydium-cpi/blob/master/programs/locking-cpi/src/context.rs
+- https://github.com/raydium-io/raydium-cpi/blob/master/programs/locking-cpi/src/lib.rs
+- https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/pda.ts
+- https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/common/programId.ts
+- https://github.com/raydium-io/raydium-docs-v1/blob/main/reference/idl/index.mdx (the current public archived Anchor IDL catalogue does not list the LP Lock program).
