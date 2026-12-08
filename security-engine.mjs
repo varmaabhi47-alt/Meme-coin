@@ -469,7 +469,7 @@ export function buildRaydiumCpLockEvidence({
         claimedLpAmountRaw: data.readBigUInt64LE(16).toString(),
         unclaimedLpAmountRaw: data.readBigUInt64LE(24).toString(),
         lastLpSupplyRaw: data.readBigUInt64LE(32).toString(),
-        lastKRaw: data.readBigUInt64LE(40).toString(),
+        lastKRaw: (data.readBigUInt64LE(40) + (data.readBigUInt64LE(48) << 64n)).toString(),
         recentEpoch: data.readBigUInt64LE(56).toString()
       });
     } catch {
