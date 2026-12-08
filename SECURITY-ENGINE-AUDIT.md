@@ -208,3 +208,39 @@ This refines the prior note: the protocol-level permanence claim is documented b
 References:
 - https://github.com/raydium-io/raydium-docs-v1/blob/main/user-flows/burn-and-earn.mdx
 - https://github.com/raydium-io/raydium-docs-v1/blob/main/sdk-api/anchor-idl.mdx
+
+
+## Implementation research — provisional Raydium CPMM lock-state decoder
+
+### What was verified
+- The official Raydium SDK V2 defines the mainnet LP Lock program ID, lock authority ID, the `locked_liquidity` PDA seed, CPMM lock instruction discriminator, and the instruction account order.
+- The SDK's CPMM lock builder shows the lock PDA is derived from the Fee Key NFT mint, not directly from the pool address. The lock instruction binds the pool state, LP mint, lock PDA, LP escrow vault, both pool token vaults, and Fee Key NFT mint/account.
+- A third-party conversion of Raydium's legacy on-chain IDL describes `LockedCpLiquidityState`: discriminator `[25,10,238,197,207,234,73,22]`, then four u64 counters, one u128 pool invariant, one u64 epoch, pool ID, Fee Key mint, original liquidity owner, LP mint, and 8 u64 padding values. The resulting account size is 256 bytes.
+- The same schema defines the CPMM lock state as a PDA under `["locked_liquidity", fee_nft_mint]`. The account schema and offsets are therefore provisional until validated against an actual live RPC account; the third-party conversion is not an official Raydium source repository.
+- The SDK's lock and collect-fee instruction discriminators and account order agree with the converted IDL for the CPMM paths inspected.
+
+### Code added (development branch only)
+- Added `buildRaydiumCpLockEvidence` to parse candidate lock-state records returned by `getProgramAccounts`.
+- It checks the lock program owner, 256-byte candidate layout, account discriminator, pool ID, LP mint, and Fee-Key-derived PDA.
+- It decodes the locked/claimed/unclaimed LP counters, pool supply/invariant snapshot, epoch, Fee Key mint, and original lock owner.
+- The bot now makes a pool-filtered `getProgramAccounts` query (memcmp at the provisional pool-ID offset) and stores candidate lock records under `lpPoolAudit.lockStateScan`.
+- The full u128 field is decoded using both 64-bit limbs.
+- Added fixture tests for valid provisional records and wrong owner/discriminator/pool/LP mint/PDA cases.
+
+### Deliberate safety boundary
+- The parser labels the schema as provisional and always emits `UNKNOWN` for both the lock-state observation and `lp-control`. It cannot produce an LP-control PASS.
+- No live RPC lock account has been fetched in this work session. Synthetic fixtures validate parser mechanics only, not the deployed account layout.
+- No escrow balance reconciliation has been implemented. The lock LP vault is a shared ATA for the lock authority and LP mint; a future verifier must reconcile its actual token amount against all valid lock states for that LP mint.
+- Fee Key verification remains incomplete: the mint/account must be fetched, supply/decimals and token program validated, and the current holder resolved. The current holder is not necessarily the original locker because the Fee Key is transferable.
+- The account state is derived from an unofficial IDL conversion and must be cross-checked with a live account and official on-chain IDL bytes before the parser is promoted to trusted evidence.
+- A pool-filtered `getProgramAccounts` call is an additional RPC request. The bot routes it through the existing RPC guard and bypasses the local cache; actual provider credit cost and result size still need runtime measurement.
+- No production deployment, Worker/D1/Pages/Telegram change, secret change, transaction signing, or order execution occurred.
+
+Research sources:
+- Official Raydium SDK CPMM PDA derivation: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/pda.ts
+- Official Raydium SDK CPMM lock instruction builder: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/instruction.ts
+- Official Raydium SDK CPMM lock method: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/cpmm.ts
+- Official Raydium SDK program IDs: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/common/programId.ts
+- Raydium docs' on-chain Lock IDL account reference: https://github.com/raydium-io/raydium-docs-v1/blob/main/sdk-api/anchor-idl.mdx
+- Third-party converted legacy IDL used only as a provisional schema: https://github.com/imDev2023/stoker/blob/2a3ec870556bb2f7d80a70b5a8a07eaebcd2e965/packages/chain/idl/lock.json
+- Independent generated decoder reference: https://github.com/sevenlabs-hq/carbon/tree/b16c0331bc9eb16345f4646bdd4feef9d528e46c/decoders/raydium-liquidity-locking-decoder
