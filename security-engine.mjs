@@ -392,9 +392,10 @@ export function buildRaydiumCpmmPoolEvidence({
 
 
 // Raydium Burn & Earn / CPMM LP-lock references.
-// Program IDs and PDA seed are corroborated by the official Raydium SDK;
-// the account-state schema below is provisional (third-party conversion of
-// the legacy on-chain IDL) and MUST NOT create an LP-control PASS.
+// Program IDs, PDA seeds and the CPMM lock-state field layout are corroborated
+// by the official Raydium SDK V2 and Raydium's raydium-cpi state definitions.
+// The deployed mainnet account has not yet been checked against a live RPC
+// fixture, and this parser MUST NOT create an LP-control PASS.
 export const RAYDIUM_LP_LOCK_PROGRAM_ID = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
 export const RAYDIUM_LP_LOCK_AUTHORITY_ID = '3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH';
 const RAYDIUM_CP_LOCK_STATE_DISCRIMINATOR = Buffer.from([25, 10, 238, 197, 207, 234, 73, 22]);
@@ -415,20 +416,20 @@ function encodeBase58(bytes) {
 }
 
 /**
- * Decode provisional Raydium LockedCpLiquidityState records returned by
- * getProgramAccounts. The 256-byte Borsh layout is from a third-party
- * conversion of Raydium's legacy on-chain IDL; official SDK account ordering,
- * instruction discriminator, program ID and PDA seed corroborate the
- * surrounding relationships, but the state layout is not yet independently
- * validated against a live account fixture. Therefore this function always
- * keeps lp-control UNKNOWN.
+ * Decode Raydium LockedCpLiquidityState records returned by getProgramAccounts.
+ * The 256-byte Borsh layout, field order and LEN are defined in Raydium's
+ * official raydium-cpi locking interface (states.rs); the account discriminator
+ * is Anchor's SHA-256("account:LockedCpLiquidityState") prefix. The official
+ * interface and SDK agree on the Fee-Key-derived PDA seed. However, no live
+ * mainnet account fixture has yet been checked in this work session, and this
+ * function always keeps lp-control UNKNOWN pending escrow/Fee Key verification.
  */
 export function buildRaydiumCpLockEvidence({
   programAccounts,
   poolAddress,
   lpMint,
   deriveLockPda,
-  source = 'Solana RPC + provisional Raydium lock IDL schema',
+  source = 'Solana RPC + official Raydium locking CPI state definition',
   observedAt = new Date().toISOString(),
   now = Date.now()
 } = {}) {
@@ -450,7 +451,7 @@ export function buildRaydiumCpLockEvidence({
     }
     if (!data || data.length !== RAYDIUM_CP_LOCK_STATE_SIZE ||
         !data.subarray(0, 8).equals(RAYDIUM_CP_LOCK_STATE_DISCRIMINATOR)) {
-      errors.push('Lock state account does not match the provisional 256-byte LockedCpLiquidityState layout');
+      errors.push('Lock state account does not match the official 256-byte LockedCpLiquidityState layout');
       continue;
     }
 
@@ -495,7 +496,7 @@ export function buildRaydiumCpLockEvidence({
   const reason = !slotValid ? 'RPC context slot is missing; lock-state observations cannot be anchored' :
     !rows.length ? 'No Raydium CPMM lock-state accounts were returned for this pool' :
     errors.length ? errors.join('; ') :
-    'Lock-state records match the provisional schema, pool, LP mint and Fee Key-derived PDA; live account-layout validation and escrow/Fee Key checks are still pending';
+    'Lock-state records match the official Raydium state definition, pool, LP mint and Fee Key-derived PDA; live account fixture, escrow reconciliation and Fee Key checks are still pending';
 
   return {
     supported: valid,
@@ -520,7 +521,7 @@ export function buildRaydiumCpLockEvidence({
         source: rows.length ? source : null,
         observedAt: rows.length && slotValid ? observedAt : null,
         evidenceRef: rows.length ? ref : null,
-        reason: 'A provisional lock-state decode is not sufficient: verify the live lock account layout, shared escrow LP balance and Fee Key mint/account before claiming permanent pool-level lock coverage',
+        reason: 'A decoded lock-state record is not sufficient: verify it against a live mainnet fixture, reconcile the shared escrow LP balance and validate the Fee Key mint/account before claiming permanent pool-level lock coverage',
         now
       })
     ]
