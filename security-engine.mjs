@@ -377,6 +377,81 @@ export function buildRaydiumClmmPoolEvidence({
   };
 }
 
+
+const RAYDIUM_CLMM_LOCK_STATE_DISCRIMINATOR = Buffer.from('34170507aa5a6cd5', 'hex');
+const RAYDIUM_CLMM_LOCK_STATE_SIZE = 241;
+
+/** Decode all Raydium CLMM Burn & Earn lock records for one pool. */
+export function buildRaydiumClmmLockEvidence({
+  programAccounts, poolAddress, deriveLockedPositionPda,
+  source = 'Solana RPC + official Raydium locking CPI state definition',
+  observedAt = new Date().toISOString(), now = Date.now()
+} = {}) {
+  const slot = Number(programAccounts?.context?.slot);
+  const slotValid = Number.isSafeInteger(slot) && slot > 0;
+  const rows = Array.isArray(programAccounts?.value) ? programAccounts.value : [];
+  const ref = slotValid ? `slot:${slot}:raydium-clmm-lock-pool:${String(poolAddress || 'unknown')}` : null;
+  const locks = [];
+  const errors = [];
+  for (const row of rows) {
+    const account = row?.account;
+    const encoded = Array.isArray(account?.data) && account.data[1] === 'base64' ? account.data[0] : null;
+    let data = null;
+    try { if (typeof encoded === 'string') data = Buffer.from(encoded, 'base64'); } catch {}
+    if (account?.owner !== RAYDIUM_LP_LOCK_PROGRAM_ID) {
+      errors.push('CLMM lock-state owner does not match the canonical Raydium LP Lock program');
+      continue;
+    }
+    if (!data || data.length !== RAYDIUM_CLMM_LOCK_STATE_SIZE ||
+        !data.subarray(0, 8).equals(RAYDIUM_CLMM_LOCK_STATE_DISCRIMINATOR)) {
+      errors.push('CLMM lock-state account does not match the 241-byte LockedClmmPositionState layout');
+      continue;
+    }
+    const state = {
+      address: String(row?.pubkey || ''),
+      bump: data[8],
+      positionOwner: encodeBase58(data.subarray(9, 41)),
+      poolId: encodeBase58(data.subarray(41, 73)),
+      positionId: encodeBase58(data.subarray(73, 105)),
+      lockedNftAccount: encodeBase58(data.subarray(105, 137)),
+      feeNftMint: encodeBase58(data.subarray(137, 169)),
+      recentEpoch: data.readBigUInt64LE(169).toString()
+    };
+    if (state.poolId !== String(poolAddress || '')) {
+      errors.push('CLMM lock-state pool reference does not match the inspected pool');
+      continue;
+    }
+    if (typeof deriveLockedPositionPda !== 'function') {
+      errors.push('Canonical Fee-Key-derived locked_position PDA resolver is unavailable');
+      continue;
+    }
+    const expected = String(deriveLockedPositionPda(state.feeNftMint) || '');
+    if (!expected || expected !== state.address) {
+      errors.push('CLMM lock-state address does not match the Fee-Key-derived locked_position PDA');
+      continue;
+    }
+    locks.push(state);
+  }
+  const supported = slotValid && rows.length > 0 && locks.length === rows.length && errors.length === 0;
+  const reason = !slotValid ? 'RPC context slot is missing; CLMM lock-state observations cannot be anchored' :
+    !rows.length ? 'No CLMM Burn & Earn lock-state records were returned for this pool' :
+    errors.length ? errors.join('; ') :
+    'All returned CLMM lock-state accounts match the official layout, inspected pool and Fee-Key-derived PDA; NFT custody still requires a separate account check';
+  const common = { source: rows.length && slotValid ? source : null,
+    observedAt: rows.length && slotValid ? observedAt : null, evidenceRef: rows.length ? ref : null,
+    maxAgeMs: 2 * 60_000, now };
+  return {
+    supported, status: 'UNKNOWN', slot: slotValid ? slot : null, locks, errors, reason,
+    evidence: [
+      createSecurityEvidence({ check: 'raydium-clmm-lock-state-observation',
+        status: supported ? 'PASS' : 'UNKNOWN', reason, confidence: supported ? 0.95 : null, ...common }),
+      createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN',
+        reason: 'CLMM lock-state decoding does not prove that the position NFT is in lock-authority custody or establish the program-level no-withdrawal invariant',
+        ...common })
+    ]
+  };
+}
+
 export const RAYDIUM_CPMM_PROGRAM_ID = 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C';
 const RAYDIUM_CPMM_POOL_DISCRIMINATOR = Buffer.from([247, 237, 227, 245, 215, 195, 222, 70]);
 
