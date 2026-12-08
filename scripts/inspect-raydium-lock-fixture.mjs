@@ -422,7 +422,10 @@ console.log(JSON.stringify({
     poolAddress: item.candidate?.poolAddress,
     burnPercent: item.candidate?.burnPercent,
     lockCount: item.lockAudit?.locks?.length ?? 0,
-    settleEvents: item.transactions?.reduce((sum, tx) => sum + (tx.settleEvents?.length || 0), 0) ?? 0
+    settleEvents: item.transactions?.reduce((sum, tx) => sum + (tx.settleEvents?.length || 0), 0) ?? 0,
+    error: item.error || null,
+    lockErrors: item.lockAudit?.errors || [],
+    lockScanSlot: item.lockAudit?.slot ?? null
   })),
   outputPath
 }, null, 2));
