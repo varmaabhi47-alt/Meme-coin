@@ -15,7 +15,7 @@
 import fs from 'node:fs/promises';
 import { PublicKey } from '@solana/web3.js';
 import { scoreCandidate, calculatePaperBuy, calculatePaperSell, detectBasicMarketWarnings, calculateTopHolderConcentration, analyzeCreatorSignals, summarizeCrossTokenClusters, evaluateDiscoveryPrefilter, calculateJupiterQuoteExit, analyzeNarrativeFootprint, summarizePaperLearning, evaluateSolanaHardSecurityGates } from './meme-radar-v5-intelligence.mjs';
-import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, buildRaydiumCpmmPoolEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
+import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, buildRaydiumCpmmPoolEvidence, buildRaydiumCpLockEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID, evaluateSecurityEvidence } from './security-engine.mjs';
 import { evaluatePositionRisk, calculatePositionSize, checkCircuitBreakers, parseTelegramCommand, makeStateLock } from './meme-radar-v5-risk-engine.mjs';
 import { RpcCreditGuard, SolanaEventListener, extractMintsFromTransaction, extractWalletTokenBuys, createSmartMoneyConfluence, computeEdgeProof } from './path2-runtime.mjs';
 import { PaperExecutionAdapter, SolanaLiveExecutionAdapter } from './execution-adapter.mjs';
@@ -414,6 +414,37 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
           if (topRows.some(row => !row.owner) || totalRaw <= 0n) {
             throw new Error('LP supply or one or more LP token-account owners are unavailable');
           }
+          let lockAudit = null;
+          try {
+            const lockAccounts = await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
+              encoding: 'base64',
+              commitment: 'confirmed',
+              withContext: true,
+              filters: [
+                { dataSize: 256 },
+                { memcmp: { offset: 64, bytes: pairAddress } }
+              ]
+            }], { cache: false });
+            lockAudit = buildRaydiumCpLockEvidence({
+              programAccounts: lockAccounts,
+              poolAddress: pairAddress,
+              lpMint,
+              observedAt: new Date().toISOString()
+            });
+          } catch (lockError) {
+            lockAudit = {
+              supported: false, locks: [], totalLockedLpAmountRaw: '0',
+              errors: [String(lockError?.message || lockError)],
+              evidence: [{
+                check: 'raydium-cp-lock-state-observation', status: 'UNKNOWN',
+                reason: 'Raydium LP-lock program account query failed: ' + String(lockError?.message || lockError)
+              }, {
+                check: 'lp-control', status: 'UNKNOWN',
+                reason: 'Raydium LP-lock program account query failed; lock status remains unverified'
+              }]
+            };
+          }
+          creatorSignals.securityEvidence.push(...lockAudit.evidence);
           creatorSignals.lpPoolAudit = {
             status: 'OBSERVED',
             dex: 'Raydium CPMM',
