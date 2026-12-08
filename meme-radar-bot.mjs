@@ -429,6 +429,10 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
               programAccounts: lockAccounts,
               poolAddress: pairAddress,
               lpMint,
+              deriveLockPda: feeNftMint => PublicKey.findProgramAddressSync(
+                [Buffer.from('locked_liquidity', 'utf8'), new PublicKey(feeNftMint).toBuffer()],
+                new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
+              )[0].toBase58(),
               observedAt: new Date().toISOString()
             });
           } catch (lockError) {
