@@ -191,3 +191,20 @@ Research references:
 - Raydium SDK V2 CPMM lock instruction: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/instruction.ts
 - Raydium SDK V2 CPMM lock method: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/raydium/cpmm/cpmm.ts
 - Raydium SDK V2 program IDs: https://github.com/raydium-io/raydium-sdk-V2/blob/master/src/common/programId.ts
+
+
+## Follow-up — official Burn & Earn semantics and on-chain IDL pointer
+
+A further pass through Raydium's current official documentation resolved one earlier uncertainty about the protocol's intended withdrawal behavior:
+
+- Raydium describes Burn & Earn as a **permanent** lock: LP tokens / CLMM position NFTs are held in a program-owned escrow PDA, a transferable Fee Key NFT represents the fee-claim right, and the documented lock program has no corresponding withdrawal instruction.
+- The documented supported pool types are CPMM and CLMM (CLMM full-range); AMM v4 is not supported.
+- Raydium documents the legacy on-chain Anchor IDL account for Lock as `HzLkUWn57cdtyQNQLJpyu2EPF8qQAiGt4iuiEo1XnEFK`, with four instructions. This gives us a concrete next source to decode rather than guessing account offsets.
+- Raydium's documentation warns that an on-chain IDL can lag a deployed program update. Any decoder must compare the fetched IDL with current program bytecode/account behavior and must fail closed on mismatches.
+- The Raydium pool-info API's `burnPercent` is useful as a cross-check, but it is an API-reported aggregate and must not independently establish a token-level PASS.
+
+This refines the prior note: the protocol-level permanence claim is documented by Raydium; what is still missing for Meme Radar is a tested on-chain verifier that binds a specific pool's LP mint and locked amount to the correct lock PDA, escrow token account and Fee Key NFT at a recorded RPC slot. Until those account relationships are decoded and fixture-tested, the engine keeps `lp-control` UNKNOWN.
+
+References:
+- https://github.com/raydium-io/raydium-docs-v1/blob/main/user-flows/burn-and-earn.mdx
+- https://github.com/raydium-io/raydium-docs-v1/blob/main/sdk-api/anchor-idl.mdx
