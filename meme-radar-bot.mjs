@@ -679,11 +679,6 @@ async function monitorPositions({ discover = false } = {}) {
           ...(creatorData?.securityEvidence || []),
           ...liquidityEvidence.evidence
         ];
-        const mintEvidenceVerdict = evaluateSecurityEvidence(
-
-          creatorData?.securityEvidence || [],
-          ['mint-authority', 'freeze-authority', 'token-2022-extensions']
-        );
         const combinedSecurityVerdict = evaluateSecurityEvidence(
           creatorData?.securityEvidence || [],
           ['mint-authority', 'freeze-authority', 'token-2022-extensions', 'pool-liquidity-observation', 'lp-control']
