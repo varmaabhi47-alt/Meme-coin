@@ -6,6 +6,8 @@ on:
     paths:
       - 'scripts/inspect-raydium-clmm-lock-fixture.mjs'
       - 'scripts/lib/raydium-clmm-lock.mjs'
+      - 'security-engine.mjs'
+      - 'meme-radar-bot.mjs'
       - 'package.json'
       - '.github/workflows/raydium-clmm-lock-fixture.yml'
   workflow_dispatch:
