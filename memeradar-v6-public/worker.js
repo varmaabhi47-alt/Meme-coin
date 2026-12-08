@@ -564,7 +564,8 @@ export default {
       telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
       scheduledDiscovery: "every 5 minutes",
       launchWebhook: "POST /webhook/launch",
-      launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET)
+      launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET),
+      launchPrograms: LAUNCH_PROGRAMS
     });
     if (url.pathname === "/discover") {
       try {
