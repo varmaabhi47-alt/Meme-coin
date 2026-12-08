@@ -244,3 +244,10 @@ Research sources:
 - Raydium docs' on-chain Lock IDL account reference: https://github.com/raydium-io/raydium-docs-v1/blob/main/sdk-api/anchor-idl.mdx
 - Third-party converted legacy IDL used only as a provisional schema: https://github.com/imDev2023/stoker/blob/2a3ec870556bb2f7d80a70b5a8a07eaebcd2e965/packages/chain/idl/lock.json
 - Independent generated decoder reference: https://github.com/sevenlabs-hq/carbon/tree/b16c0331bc9eb16345f4646bdd4feef9d528e46c/decoders/raydium-liquidity-locking-decoder
+
+
+### Helius RPC budget correction
+- Helius documents `getProgramAccounts` at 10 credits per call (not the 1-credit standard RPC rate); paginated `getProgramAccountsV2` is documented at 1 credit, but this implementation does not use that separate method.
+- The bot RPC wrapper now accepts a per-method credit weight. The Raydium lock-state scan is charged as 10 credits in `RpcCreditGuard`; other standard account reads retain their configured 1-credit weight.
+- This prevents the new lock scan from silently undercounting monthly free-tier usage. The scan remains one additional metered request per supported CPMM candidate and must be monitored against the 1M monthly Helius Free allowance.
+- Helius source: https://www.helius.dev/blog/top-solana-rpcs-helius-vs-other-node-providers
