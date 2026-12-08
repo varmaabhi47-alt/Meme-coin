@@ -29,7 +29,7 @@ jobs:
       - name: Collect live mainnet account and transaction fixture
         run: npm run inspect:raydium-lock-fixture
         env:
-          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL }}
+          SOLANA_RPC_URL: ${{ secrets.SOLANA_RPC_URL || 'https://solana-rpc.publicnode.com' }}
       - name: Upload raw on-chain fixture
         if: always()
         uses: actions/upload-artifact@v4
