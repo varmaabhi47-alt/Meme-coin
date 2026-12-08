@@ -671,7 +671,7 @@ async function monitorPositions({ discover = false } = {}) {
       if(pairObj.chainId==='solana'){
         hardGate=evaluateSolanaHardSecurityGates({mintAuthority:creatorData?.mintAuthority,freezeAuthority:creatorData?.freezeAuthority,holderDistribution:holderData,creatorSignals:creatorData,tokenProgramId:creatorData?.tokenProgramId,tokenExtensions:creatorData?.tokenExtensions});
         const liquidityEvidence = buildLiquiditySecurityEvidence({
-          pair: pairObj,
+          pair: p,
           source: 'DexScreener pair snapshot',
           observedAt: new Date().toISOString()
         });
