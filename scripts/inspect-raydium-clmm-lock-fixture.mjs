@@ -129,13 +129,17 @@ async function inspectLock(row, lockScanSlot, authority) {
         CLMM_PROGRAM_ID
       )[0].toBase58()
     : null;
-  const custody = verifyRaydiumClmmPositionCustody({
-    lockState: decoded,
-    tokenAccountRow: { pubkey: state.lockedNftAccount, account: lockedNftAccount },
-    personalPosition,
-    expectedAuthority: authority.toBase58(),
-    clmmProgramId: CLMM_PROGRAM_ID.toBase58()
-  });
+  const custody = !personalPosition.supported
+    ? { status: 'UNKNOWN', reason: personalPosition.reason }
+    : expectedPosition !== state.positionId
+      ? { status: 'FAIL', reason: 'Personal-position account address does not match the canonical CLMM position PDA derived from its NFT mint' }
+      : verifyRaydiumClmmPositionCustody({
+          lockState: decoded,
+          tokenAccountRow: { pubkey: state.lockedNftAccount, account: lockedNftAccount },
+          personalPosition,
+          expectedAuthority: authority.toBase58(),
+          clmmProgramId: CLMM_PROGRAM_ID.toBase58()
+        });
   const feeMintInfo = parsedInfo(feeMintAccount);
   const feeHolderInfo = parsedInfo(feeHolderAccount);
   const feeKey = {
