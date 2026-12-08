@@ -8,7 +8,7 @@
  * the position NFT is still held in program custody or that liquidity is safe.
  */
 const LOCK_PROGRAM_ID = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
-const LOCKED_CLMM_POSITION_DISCRIMINATOR = Buffer.from('190aeec5cfea4916', 'hex');
+const LOCKED_CLMM_POSITION_DISCRIMINATOR = Buffer.from('34170507aa5a6cd5', 'hex');
 const LOCKED_CLMM_POSITION_SIZE = 241;
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 
