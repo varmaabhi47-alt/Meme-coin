@@ -106,3 +106,20 @@ Contract behavior:
 
 Important limitation: V1 is a pure contract and test layer. It makes no RPC calls and is not yet wired into the live token discovery, Telegram, dashboard or Worker pipeline. The next step is to adapt actual Solana RPC observations into these evidence records, beginning with mint/freeze authority and Token-2022 extension coverage. No production verdict behavior has changed.
 
+## Implementation progress — live Solana mint checks
+
+The branch now includes a provider adapter and bot integration for the mint-level checks:
+
+- The existing Solana RPC audit requests parsed mint account information and captures its RPC context slot.
+- `buildMintSecurityEvidence()` converts that response into evidence for mint authority, freeze authority and Token-2022 extension review.
+- Evidence references include the mint address and RPC slot; mint evidence expires after five minutes, including when reused from the existing 15-minute holder-audit cache.
+- Revoked authorities can produce PASS only when the program, parsed mint, timestamp and RPC slot are present.
+- Active mint/freeze authorities produce FAIL evidence.
+- Token-2022 extension data missing from the RPC parser produces UNKNOWN, not PASS.
+- Transfer-hook, permanent-delegate, confidential, pausable and non-transferable extension names are conservatively marked for rejection/review by the current policy.
+- The Solana hard gate now requires all three mint evidence checks to aggregate to PASS before the candidate can proceed.
+
+Tests were added for revoked and active authorities, missing RPC context, absent parsed account data, Token-2022 extension uncertainty, privileged extensions and cached evidence freshness.
+
+Limitations: This does not prove a token is safe. The Token-2022 extension policy is intentionally conservative and may reject tokens with features that could be legitimate. RPC provider parsing support varies; unsupported/missing extension output remains UNKNOWN. Liquidity-pool ownership, sellability simulation/route quotes, transfer-fee semantics, metadata mutability and comprehensive Token-2022 extension coverage remain separate work. No live token verdicts or production services have been deployed from this branch.
+
