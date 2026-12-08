@@ -14,7 +14,8 @@
     "curator-self-test": "node --test smart-wallet-curator.test.mjs && node smart-wallet-curator.mjs --dry-run",
     "attribute-wallet-outcomes": "node attribute-curator-outcomes.mjs",
     "attribute-wallet-outcomes-dry-run": "node attribute-curator-outcomes.mjs --dry-run",
-    "v6:verify": "npm run check && npm test"
+    "v6:verify": "npm run check && npm test",
+    "inspect:raydium-lock-fixture": "node scripts/inspect-raydium-lock-fixture.mjs"
   },
   "dependencies": {
     "@solana/web3.js": "^1.98.4"
