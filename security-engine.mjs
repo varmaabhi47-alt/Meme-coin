@@ -652,9 +652,10 @@ function encodeBase58(bytes) {
  * The 256-byte Borsh layout, field order and LEN are defined in Raydium's
  * official raydium-cpi locking interface (states.rs); the account discriminator
  * is Anchor's SHA-256("account:LockedCpLiquidityState") prefix. The official
- * interface and SDK agree on the Fee-Key-derived PDA seed. However, no live
- * mainnet account fixture has yet been checked in this work session, and this
- * function always keeps lp-control UNKNOWN until escrow accounting is independently verified.
+ * interface and SDK agree on the Fee-Key-derived PDA seed. A real mainnet
+ * fixture now validates one pool/lock-state/PDA and its common-slot escrow
+ * account; this function still keeps lp-control UNKNOWN until nonzero-unclaimed
+ * accounting and Fee Key current-holder checks are independently verified.
  */
 export function buildRaydiumCpLockEvidence({
   programAccounts,
@@ -728,7 +729,7 @@ export function buildRaydiumCpLockEvidence({
   const reason = !slotValid ? 'RPC context slot is missing; lock-state observations cannot be anchored' :
     !rows.length ? 'No Raydium CPMM lock-state accounts were returned for this pool' :
     errors.length ? errors.join('; ') :
-    'Lock-state records match the official Raydium state definition, pool, LP mint and Fee Key-derived PDA; live account fixture, escrow reconciliation and Fee Key checks are still pending';
+    'Lock-state records match the official Raydium state definition, pool, LP mint and Fee-Key-derived PDA; a mainnet fixture exists, but generic escrow accounting and Fee Key current-holder verification remain incomplete';
 
   return {
     supported: valid,
