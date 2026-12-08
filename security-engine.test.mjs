@@ -646,7 +646,7 @@ test('Raydium CLMM pool identity validates owner, 1544-byte layout and token min
     poolAccount: { context: { slot: 12345 }, pubkey: 'PoolAddress', value: {
       owner: RAYDIUM_CLMM_PROGRAM_ID, data: [data.toString('base64'), 'base64']
     }},
-    tokenMint: 'TokenOne',
+    tokenMint: encodeTestBase58(Buffer.alloc(32, 1)),
     observedAt: new Date(NOW).toISOString(), now: NOW
   });
   assert.equal(result.supported, true);
