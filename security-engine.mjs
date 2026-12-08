@@ -395,12 +395,24 @@ export function buildRaydiumCpmmPoolEvidence({
 // Program IDs and PDA seed are corroborated by the official Raydium SDK;
 // the account-state schema below is provisional (third-party conversion of
 // the legacy on-chain IDL) and MUST NOT create an LP-control PASS.
-import { PublicKey } from '@solana/web3.js';
-
 export const RAYDIUM_LP_LOCK_PROGRAM_ID = 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE';
 export const RAYDIUM_LP_LOCK_AUTHORITY_ID = '3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH';
 const RAYDIUM_CP_LOCK_STATE_DISCRIMINATOR = Buffer.from([25, 10, 238, 197, 207, 234, 73, 22]);
 const RAYDIUM_CP_LOCK_STATE_SIZE = 256;
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function encodeBase58(bytes) {
+  let value = 0n;
+  for (const byte of bytes) value = (value << 8n) + BigInt(byte);
+  let encoded = '';
+  while (value > 0n) {
+    const remainder = Number(value % 58n);
+    encoded = BASE58_ALPHABET[remainder] + encoded;
+    value /= 58n;
+  }
+  let leadingZeroes = 0;
+  while (leadingZeroes < bytes.length && bytes[leadingZeroes] === 0) leadingZeroes++;
+  return '1'.repeat(leadingZeroes) + encoded;
+}
 
 /**
  * Decode provisional Raydium LockedCpLiquidityState records returned by
@@ -415,6 +427,7 @@ export function buildRaydiumCpLockEvidence({
   programAccounts,
   poolAddress,
   lpMint,
+  deriveLockPda,
   source = 'Solana RPC + provisional Raydium lock IDL schema',
   observedAt = new Date().toISOString(),
   now = Date.now()
@@ -442,14 +455,15 @@ export function buildRaydiumCpLockEvidence({
     }
 
     try {
-      const statePool = new PublicKey(data.subarray(64, 96)).toBase58();
-      const feeNftMint = new PublicKey(data.subarray(96, 128)).toBase58();
-      const lockedOwner = new PublicKey(data.subarray(128, 160)).toBase58();
-      const stateLpMint = new PublicKey(data.subarray(160, 192)).toBase58();
-      const expectedPda = PublicKey.findProgramAddressSync(
-        [Buffer.from('locked_liquidity', 'utf8'), new PublicKey(feeNftMint).toBuffer()],
-        new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
-      )[0].toBase58();
+      const statePool = encodeBase58(data.subarray(64, 96));
+      const feeNftMint = encodeBase58(data.subarray(96, 128));
+      const lockedOwner = encodeBase58(data.subarray(128, 160));
+      const stateLpMint = encodeBase58(data.subarray(160, 192));
+      if (typeof deriveLockPda !== 'function') {
+        errors.push('A canonical Fee Key-derived lock PDA resolver was not supplied');
+        continue;
+      }
+      const expectedPda = String(deriveLockPda(feeNftMint) || '');
       const accountAddress = String(row?.pubkey || '');
       if (statePool !== String(poolAddress || '') || stateLpMint !== String(lpMint || '')) {
         errors.push('Decoded lock state pool or LP mint does not match the inspected CPMM pool');
