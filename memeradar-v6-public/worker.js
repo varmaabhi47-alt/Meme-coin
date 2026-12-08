@@ -280,6 +280,10 @@ async function inspectCoinIntelligence(mint, env) {
     confidence:walletConfluence.signal?0.7:null,
     details:{independentGroups:walletConfluence.independentGroups,distinctSlots:walletConfluence.distinctSlots,gateFresh:walletConfluence.gateFresh}
   }));
+  try {
+    const launch=await env.DB.prepare("SELECT signature,event_type,source,slot,observed_at FROM coin_launch_events WHERE mint=? ORDER BY observed_at DESC LIMIT 1").bind(mint).first();
+    if(launch) evidence.push(makeEvidence({check:"launch-event",status:"PASS",source:"Helius Enhanced Webhook / "+String(launch.source||"program event"),observedAt:launch.observed_at,evidenceRef:"signature:"+launch.signature,reason:"On-chain token/pool lifecycle event received and persisted",confidence:0.9,details:{eventType:launch.event_type,slot:launch.slot}}));
+  } catch {}
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
     ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED"},
@@ -327,6 +331,70 @@ async function mintConfluence(env, mint, now) {
       ...(!gateFresh ? ["token-gate-missing-stale-or-failed"] : [])
     ]
   };
+}
+
+const LAUNCH_PROGRAMS = Object.freeze({
+  pump: "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+  pumpSwap: "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA",
+  raydiumAmmV4: "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
+  raydiumClmm: "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+  raydiumCpmm: "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
+});
+const QUOTE_MINTS = new Set([
+  "So11111111111111111111111111111111111111112",
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+]);
+
+function constantTimeEqual(a,b) {
+  if(!a||!b||a.length!==b.length)return false;
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+function eventMints(event) {
+  const found=new Set();
+  const add=value=>{const mint=String(value||"");if(BASE58_MINT.test(mint)&&!QUOTE_MINTS.has(mint))found.add(mint);};
+  for(const transfer of event?.tokenTransfers||[])add(transfer?.mint);
+  for(const change of event?.accountData||[])for(const token of change?.tokenBalanceChanges||[])add(token?.mint);
+  const walk=(value,key="",depth=0)=>{
+    if(depth>5||value==null)return;
+    if(typeof value==="string"){if(/mint|tokenAddress/i.test(key))add(value);return;}
+    if(Array.isArray(value)){for(const item of value)walk(item,key,depth+1);return;}
+    if(typeof value==="object")for(const [k,v] of Object.entries(value))walk(v,k,depth+1);
+  };
+  walk(event?.events);
+  return [...found];
+}
+async function handleLaunchWebhook(request,env) {
+  const expected=String(env.HELIUS_LAUNCH_WEBHOOK_SECRET||"");
+  const supplied=request.headers.get("Authorization")||"";
+  if(!constantTimeEqual(expected,supplied))return json({ok:false,error:"unauthorized_launch_webhook"},401);
+  let events;try{events=JSON.parse(await request.text());}catch{return json({ok:false,error:"invalid_json"},400);}
+  if(!Array.isArray(events))events=[events];
+  let accepted=0,ignored=0;
+  for(const event of events) {
+    const type=String(event?.type||"").toUpperCase();
+    if(!["TOKEN_MINT","CREATE_POOL","ADD_LIQUIDITY"].includes(type)){ignored++;continue;}
+    const signature=String(event?.signature||"");
+    if(!signature){ignored++;continue;}
+    const observedAt=Number.isFinite(Number(event?.timestamp))
+      ? new Date(Number(event.timestamp)*1000).toISOString()
+      : new Date().toISOString();
+    const slot=Number.isSafeInteger(Number(event?.slot))?Number(event.slot):null;
+    const source=String(event?.source||"HELIUS_ENHANCED");
+    const mints=eventMints(event);
+    if(!mints.length){ignored++;continue;}
+    for(const mint of mints) {
+      const raw=JSON.stringify(event);
+      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO coin_launch_events(signature,mint,event_type,source,slot,observed_at,raw_json) VALUES(?,?,?,?,?,?,?)")
+        .bind(signature,mint,type,source,slot,observedAt,raw).run();
+      if(Number(inserted.meta?.changes||0)>0)accepted++;
+      await env.DB.prepare(`INSERT INTO coin_discovery_events(mint,first_seen_at,last_seen_at,source,profile_json)
+        VALUES(?,?,?,?,?) ON CONFLICT(mint) DO UPDATE SET last_seen_at=excluded.last_seen_at,source=excluded.source,profile_json=excluded.profile_json`)
+        .bind(mint,observedAt,observedAt,"Helius enhanced "+type,JSON.stringify({mint,source,type,signature,slot,observedAt})).run();
+    }
+  }
+  return json({ok:true,received:events.length,accepted,ignored,source:"Helius Enhanced Webhook"},200);
 }
 
 async function persistDiscoveredProfiles(env, profiles, observedAt) {
@@ -385,6 +453,7 @@ export default {
     const url = new URL(request.url);
     if (!allowedOrigin(request)) return json({ error: "origin_not_allowed" }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === "/webhook/launch" && request.method === "POST") return handleLaunchWebhook(request,env);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     if (url.pathname === "/health") return json({
       service: "MEME.RADAR V6 public read API",
@@ -397,7 +466,9 @@ export default {
       discoveryEndpoint: "GET /discover",
       rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL),
       telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
-      scheduledDiscovery: "every 5 minutes"
+      scheduledDiscovery: "every 5 minutes",
+      launchWebhook: "POST /webhook/launch",
+      launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET)
     });
     if (url.pathname === "/discover") {
       try { return json({ok:true,simulated:false,source:"DexScreener token-profiles/latest/v1",observedAt:new Date().toISOString(),tokens:await discoverLatestSolanaTokens()}); }
