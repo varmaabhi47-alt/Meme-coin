@@ -104,13 +104,29 @@ async function inspectLock(row, lockScanSlot, authority) {
     row: { pubkey: state.positionId, account: positionAccount },
     clmmProgramId: CLMM_PROGRAM_ID.toBase58()
   });
+  const positionMintResponse = personalPosition.supported
+    ? await rpc('getAccountInfo', [personalPosition.nftMint, { encoding: 'jsonParsed', commitment: 'confirmed', minContextSlot: batch.context?.slot || lockScanSlot }])
+    : null;
+  const positionMintAccount = positionMintResponse?.value || null;
+  const positionMintInfo = parsedInfo(positionMintAccount);
+  const positionMintAudit = {
+    mint: personalPosition.nftMint || null,
+    tokenProgramOwner: positionMintAccount?.owner || null,
+    supplyRaw: positionMintInfo?.supply ?? null,
+    decimals: positionMintInfo?.decimals ?? null,
+    verified: [TOKEN_PROGRAM_ID.toBase58(), TOKEN_2022_PROGRAM_ID.toBase58()].includes(positionMintAccount?.owner) &&
+      positionMintAccount?.owner === lockedNftAccount?.owner &&
+      positionMintInfo?.supply === '1' && positionMintInfo?.decimals === 0
+  };
   const expectedPosition = personalPosition.supported
     ? PublicKey.findProgramAddressSync(
         [Buffer.from(POSITION_SEED), new PublicKey(personalPosition.nftMint).toBuffer()],
         CLMM_PROGRAM_ID
       )[0].toBase58()
     : null;
-  const custody = !poolAudit.verified
+  const custody = !positionMintAudit.verified
+    ? { status: 'UNKNOWN', reason: 'Position NFT mint was not verified as a one-of-one mint under the locked token program' }
+    : !poolAudit.verified
     ? { status: 'UNKNOWN', reason: 'Referenced pool account failed the canonical CLMM owner/layout check' }
     : !personalPosition.supported
       ? { status: 'UNKNOWN', reason: personalPosition.reason }
@@ -146,6 +162,7 @@ async function inspectLock(row, lockScanSlot, authority) {
     status: 'INSPECTED',
     lockState: { ...decoded, rawDataBase64: row.account.data[0] },
     poolAudit,
+    positionMintAudit,
     personalPosition,
     expectedPersonalPositionPda: expectedPosition,
     personalPositionPdaMatches: personalPosition.supported && expectedPosition === state.positionId,
