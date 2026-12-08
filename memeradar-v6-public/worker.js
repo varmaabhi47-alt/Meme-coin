@@ -1,4 +1,5 @@
 import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
+import { aggregateEvidence, makeEvidence, normalizeDexPairs, assessHolderConcentration, REQUIRED_COIN_CHECKS } from "../coin-intelligence.mjs";
 
 const DASHBOARD_ORIGIN = "https://memeradar-v4.pages.dev";
 const CORS = {
@@ -184,6 +185,102 @@ async function inspectMintSecurity(request, env) {
   return json(result);
 }
 
+async function upstreamJson(url, init = {}) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`upstream_http_${response.status}`);
+  return response.json();
+}
+
+async function discoverLatestSolanaTokens() {
+  const payload = await upstreamJson("https://api.dexscreener.com/token-profiles/latest/v1");
+  const rows = Array.isArray(payload) ? payload : [];
+  return rows.filter(x => String(x.chainId || "").toLowerCase() === "solana" && BASE58_MINT.test(String(x.tokenAddress || "")))
+    .slice(0, 100).map(x => ({
+      mint: x.tokenAddress, chainId: "solana", source: "DexScreener token profiles",
+      url: x.url || null, icon: x.icon || null, header: x.header || null,
+      description: x.description || null, links: Array.isArray(x.links) ? x.links : []
+    }));
+}
+
+async function rpcCall(rpcUrl, method, params) {
+  const response = await fetch(rpcUrl, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: `mr-${method}`, method, params }),
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error(`rpc_http_${response.status}`);
+  const body = await response.json();
+  if (body?.error || !body?.result) throw new Error(String(body?.error?.message || "rpc_result_unavailable"));
+  return body.result;
+}
+
+/** Coin-first report. Unsupported analyses are explicitly unresolved, not guessed. */
+async function inspectCoinIntelligence(mint, env) {
+  const observedAt = new Date().toISOString();
+  const evidence = [];
+  const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
+  let pairs = [], dexError = null, mintData = null, supply = null, largest = null;
+  try {
+    const dex = await upstreamJson(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(mint)}`);
+    pairs = normalizeDexPairs(dex, { mint, observedAt });
+    if (!pairs.length) dexError = "DexScreener returned no matching Solana pair";
+    else {
+      const best = [...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+      const liq = best.liquidityUsd;
+      evidence.push(makeEvidence({
+        check:"liquidity-depth", status: Number.isFinite(liq) && liq >= 10000 ? "PASS" : "FAIL",
+        source:"DexScreener /latest/dex/tokens", observedAt,
+        evidenceRef: best.url || best.pairAddress || `mint:${mint}`,
+        reason: Number.isFinite(liq) ? `Observed pair liquidity: ${Math.round(liq)} USD` : "Pair liquidity field is missing",
+        confidence:0.85, maxAgeMs:120000, details:{liquidityUsd:liq,pairAddress:best.pairAddress,dexId:best.dexId}
+      }));
+    }
+  } catch (error) { dexError = String(error?.message || error); }
+
+  if (rpcUrl) {
+    const results = await Promise.allSettled([
+      rpcCall(rpcUrl,"getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"finalized"}]),
+      rpcCall(rpcUrl,"getTokenSupply",[mint,{commitment:"finalized"}]),
+      rpcCall(rpcUrl,"getTokenLargestAccounts",[mint,{commitment:"finalized"}])
+    ]);
+    if (results[0].status === "fulfilled") mintData = results[0].value;
+    if (results[1].status === "fulfilled") supply = results[1].value;
+    if (results[2].status === "fulfilled") largest = results[2].value;
+    if (mintData?.context && mintData?.value) {
+      const built = buildMintSecurityEvidence({mintAddress:mint,accountInfo:mintData,source:"Solana finalized RPC getAccountInfo",observedAt,slot:mintData.context.slot});
+      evidence.push(...built.evidence);
+    }
+    if (supply?.value && largest?.value) {
+      const concentration = assessHolderConcentration(largest.value, supply.value.amount);
+      // Largest token accounts are not owner-resolved wallets. Preserve the observation,
+      // but do not mislabel account concentration as beneficial-owner concentration.
+      evidence.push(makeEvidence({check:"holder-concentration",status:"UNKNOWN",source:"Solana finalized RPC getTokenSupply + getTokenLargestAccounts",observedAt,evidenceRef:`slot:${supply.context?.slot || "unknown"}:mint:${mint}`,reason:"Largest token accounts observed, but account owners/LP vaults are not resolved; beneficial-owner concentration cannot yet be established",details:concentration}));
+    }
+  }
+
+  const existing = new Set(evidence.map(x=>x.check));
+  for (const check of REQUIRED_COIN_CHECKS) if (!existing.has(check)) {
+    const source = check === "liquidity-depth" ? "DexScreener" : rpcUrl ? "Solana RPC coverage boundary" : "Provider not configured";
+    evidence.push(makeEvidence({check,status:"UNKNOWN",source,observedAt,evidenceRef:null,reason:
+      check === "lp-control" ? "LP mint/burn, locker and pool-vault ownership verification is not implemented" :
+      check === "sellability" ? "No independent finalized transaction simulation or route-level sellability proof is available" :
+      check === "holder-concentration" ? "Owner-resolved holder distribution is unavailable" :
+      check.includes("wallet") || check.includes("bundle") || check.includes("sniper") || check.includes("wash") || check.includes("developer") || check.includes("whale") ? "Cross-transaction history and entity attribution are not yet connected for this check" :
+      check === "creator-history" ? "Creator identity and historical token deployment attribution are not yet verified" :
+      check === "liquidity-behaviour" ? "Time-series liquidity observations are not yet persisted" :
+      "Required provider observation is unavailable"}));
+  }
+  const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
+  return {
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED"},
+    dexScreenerError:dexError, pairs,
+    mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
+    supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
+    largestTokenAccounts:largest?.value || null,
+    report
+  };
+}
+
 async function mintConfluence(env, mint, now) {
   const active = await env.DB.prepare("SELECT address,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
   const rows = await env.DB.prepare("SELECT wallet,slot,occurred_at,sol_amount,correlation_group FROM smart_wallet_buys WHERE mint=? AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at DESC").bind(mint, now - 15 * 60 * 1000, now).all();
@@ -234,8 +331,20 @@ export default {
       mode: "read-only",
       simulated: false,
       tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
+      coinIntelligenceEndpoint: "GET /coin-intelligence?mint=<solana-mint>",
+      discoveryEndpoint: "GET /discover",
       rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL)
     });
+    if (url.pathname === "/discover") {
+      try { return json({ok:true,simulated:false,source:"DexScreener token-profiles/latest/v1",observedAt:new Date().toISOString(),tokens:await discoverLatestSolanaTokens()}); }
+      catch (error) { return json({ok:false,simulated:false,error:"dexscreener_discovery_failed",detail:String(error?.message||error)},502); }
+    }
+    if (url.pathname === "/coin-intelligence") {
+      const mint=String(url.searchParams.get("mint")||"").trim();
+      if(!BASE58_MINT.test(mint)) return json({ok:false,error:"invalid_solana_mint_address"},400);
+      try { return json(await inspectCoinIntelligence(mint,env)); }
+      catch(error) { return json({ok:false,simulated:false,mint,error:"coin_intelligence_failed",detail:String(error?.message||error),report:aggregateEvidence({mint,evidence:[],requiredChecks:REQUIRED_COIN_CHECKS})},502); }
+    }
     if (url.pathname === "/token-security") {
       if (!consumeTokenSecurityBudget(request)) {
         return json({
