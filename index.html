@@ -3069,19 +3069,19 @@ main();
     async function loadV6Discovery() {
       const el=document.getElementById('v6-discovery-results');
       if(!el)return;
-      el.textContent='Loading latest Solana token profiles from DexScreener…';
+      el.textContent='Loading DexScreener profiles and Helius on-chain launch events…';
       try{
         const response=await fetch('/api/v6/discover',{cache:'no-store'});
         const data=await response.json();
         if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
         el.replaceChildren();
         const heading=document.createElement('p');heading.className='text-xs mi-muted mb-2';
-        heading.textContent='DexScreener latest token profiles · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
+        heading.textContent='DexScreener + Helius event candidates · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
         data.tokens.forEach(token=>{
           const row=document.createElement('div');row.className='mi-check';
           const left=document.createElement('div');left.className='min-w-0';
           const name=document.createElement('div');name.className='text-xs font-semibold text-white break-all';name.textContent=token.mint;
-          const sub=document.createElement('div');sub.className='text-[10px] mi-muted';sub.textContent='DexScreener profile · click to investigate';
+          const sub=document.createElement('div');sub.className='text-[10px] mi-muted';sub.textContent=(Array.isArray(token.sources)?token.sources.join(' + '):token.source||'Discovery candidate')+' · click to investigate';
           left.append(name,sub);
           const button=document.createElement('button');button.className='mi-nav border border-slate-700';button.textContent='Verify';
           button.addEventListener('click',()=>{document.getElementById('v6-mint-input').value=token.mint;lookupV6Mint();});
