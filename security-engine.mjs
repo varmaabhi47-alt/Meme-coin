@@ -384,6 +384,7 @@ const RAYDIUM_CLMM_LOCK_STATE_SIZE = 241;
 /** Decode all Raydium CLMM Burn & Earn lock records for one pool. */
 export function buildRaydiumClmmLockEvidence({
   programAccounts, poolAddress, deriveLockedPositionPda,
+  positionCustodyChecks = [], feeKeyChecks = [],
   source = 'Solana RPC + official Raydium locking CPI state definition',
   observedAt = new Date().toISOString(), now = Date.now()
 } = {}) {
@@ -440,13 +441,35 @@ export function buildRaydiumClmmLockEvidence({
   const common = { source: rows.length && slotValid ? source : null,
     observedAt: rows.length && slotValid ? observedAt : null, evidenceRef: rows.length ? ref : null,
     maxAgeMs: 2 * 60_000, now };
+  const detailStatus = checks => {
+    if (!supported || !Array.isArray(checks) || checks.length !== locks.length || !checks.length) return 'UNKNOWN';
+    if (checks.some(item => item?.status === 'FAIL')) return 'FAIL';
+    return checks.every(item => item?.status === 'PASS') ? 'PASS' : 'UNKNOWN';
+  };
+  const custodyStatus = detailStatus(positionCustodyChecks);
+  const feeKeyStatus = detailStatus(feeKeyChecks);
+  const custodyReason = custodyStatus === 'PASS'
+    ? 'Every sampled position NFT passed personal-position PDA, mint, pool, token-account and lock-authority custody checks'
+    : custodyStatus === 'FAIL'
+      ? 'At least one sampled position NFT failed an observed custody relationship'
+      : 'Position NFT custody is incomplete, unavailable or not verified for every lock-state record';
+  const feeKeyReason = feeKeyStatus === 'PASS'
+    ? 'Every sampled Fee Key passed one-of-one mint and current-holder checks'
+    : feeKeyStatus === 'FAIL'
+      ? 'At least one sampled Fee Key failed an observed mint or holder relationship'
+      : 'Fee Key mint/holder checks are incomplete or unavailable for every lock-state record';
   return {
     supported, status: 'UNKNOWN', slot: slotValid ? slot : null, locks, errors, reason,
+    positionCustodyChecks, feeKeyChecks,
     evidence: [
       createSecurityEvidence({ check: 'raydium-clmm-lock-state-observation',
         status: supported ? 'PASS' : 'UNKNOWN', reason, confidence: supported ? 0.95 : null, ...common }),
+      createSecurityEvidence({ check: 'raydium-clmm-position-custody',
+        status: custodyStatus, reason: custodyReason, confidence: custodyStatus === 'PASS' ? 0.95 : null, ...common }),
+      createSecurityEvidence({ check: 'raydium-clmm-fee-key',
+        status: feeKeyStatus, reason: feeKeyReason, confidence: feeKeyStatus === 'PASS' ? 0.95 : null, ...common }),
       createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN',
-        reason: 'CLMM lock-state decoding does not prove that the position NFT is in lock-authority custody or establish the program-level no-withdrawal invariant',
+        reason: 'Even verified NFT custody and Fee Key ownership do not by themselves establish the program-level no-withdrawal invariant or prove every position in the pool is locked',
         ...common })
     ]
   };
