@@ -89,9 +89,9 @@ async function inspectLock(row, lockScanSlot, authority) {
   }]);
   const [positionAccount, lockedNftAccount, feeMintAccount, feeHolderAccount] = batch.value || [];
   const personalPosition = decodeRaydiumClmmPersonalPosition({
-    pubkey: state.positionId,
-    account: positionAccount
-  }, clmmProgramId: CLMM_PROGRAM_ID.toBase58() });
+    row: { pubkey: state.positionId, account: positionAccount },
+    clmmProgramId: CLMM_PROGRAM_ID.toBase58()
+  });
   const expectedPosition = personalPosition.supported
     ? PublicKey.findProgramAddressSync(
         [Buffer.from(POSITION_SEED), new PublicKey(personalPosition.nftMint).toBuffer()],
