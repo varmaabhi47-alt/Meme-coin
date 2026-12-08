@@ -321,6 +321,62 @@ export function buildLiquiditySecurityEvidence({
 }
 
 
+
+export const RAYDIUM_CLMM_PROGRAM_ID = 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK';
+const RAYDIUM_CLMM_POOL_DISCRIMINATOR = Buffer.from('f7ede3f5d7c3de46', 'hex');
+const RAYDIUM_CLMM_POOL_SIZE = 1544;
+
+/** Validate a Raydium CLMM PoolState account and extract its two token mints. */
+export function buildRaydiumClmmPoolEvidence({
+  poolAccount, tokenMint, source = 'Solana RPC', observedAt = new Date().toISOString(), now = Date.now()
+} = {}) {
+  const account = poolAccount?.value;
+  const encoded = Array.isArray(account?.data) && account.data[1] === 'base64' ? account.data[0] : null;
+  let data = null;
+  try { if (typeof encoded === 'string') data = Buffer.from(encoded, 'base64'); } catch {}
+  const slot = Number(poolAccount?.context?.slot);
+  const slotValid = Number.isSafeInteger(slot) && slot > 0;
+  const ref = slotValid ? `slot:${slot}:raydium-clmm-pool:${String(poolAccount?.pubkey || 'account')}` : null;
+  const ownerMatches = account?.owner === RAYDIUM_CLMM_PROGRAM_ID;
+  const layoutMatches = Boolean(data && data.length === RAYDIUM_CLMM_POOL_SIZE &&
+    data.subarray(0, 8).equals(RAYDIUM_CLMM_POOL_DISCRIMINATOR));
+  const common = { source, observedAt, evidenceRef: ref, maxAgeMs: 2 * 60_000, now };
+  if (!ownerMatches || !layoutMatches || !slotValid) {
+    const reason = !ownerMatches ? 'Pool account owner is not the canonical Raydium CLMM program' :
+      !layoutMatches ? 'Pool account data does not match the 1544-byte Raydium CLMM PoolState layout' :
+      'RPC context slot is unavailable; pool evidence cannot be anchored';
+    return { supported: false, evidence: [
+      createSecurityEvidence({ check: 'pool-program-identity', status: 'UNKNOWN', reason, ...common }),
+      createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN', reason: 'CLMM position ownership and lock custody remain unverified', ...common })
+    ] };
+  }
+  const token0Mint = data.subarray(73, 105);
+  const token1Mint = data.subarray(105, 137);
+  const token0MintAddress = encodeBase58(token0Mint);
+  const token1MintAddress = encodeBase58(token1Mint);
+  if (tokenMint && ![token0MintAddress, token1MintAddress].includes(String(tokenMint))) {
+    return { supported: false, slot, evidence: [
+      createSecurityEvidence({ check: 'pool-program-identity', status: 'FAIL',
+        reason: 'Audited token mint is not one of the two mints in the verified CLMM pool', ...common }),
+      createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN',
+        reason: 'Pool/token identity mismatch prevents position-control inspection', ...common })
+    ] };
+  }
+  return {
+    supported: true, poolProgram: account.owner, slot,
+    token0MintBytesBase64: token0Mint.toString('base64'),
+    token1MintBytesBase64: token1Mint.toString('base64'),
+    evidence: [
+      createSecurityEvidence({ check: 'pool-program-identity', status: 'PASS',
+        reason: 'Pool account owner, discriminator, size and audited token mint match Raydium CLMM PoolState',
+        confidence: 1, ...common }),
+      createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN',
+        reason: 'CLMM pool identity is verified, but position NFT custody and Burn & Earn lock coverage require separate on-chain checks',
+        ...common })
+    ]
+  };
+}
+
 export const RAYDIUM_CPMM_PROGRAM_ID = 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C';
 const RAYDIUM_CPMM_POOL_DISCRIMINATOR = Buffer.from([247, 237, 227, 245, 215, 195, 222, 70]);
 
