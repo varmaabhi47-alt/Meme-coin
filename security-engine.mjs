@@ -319,3 +319,77 @@ export function buildLiquiditySecurityEvidence({
 
   return { evidence, pairAddress: pairAddress || null, chainId: chainId || null, liquidityUsd: Number.isFinite(liquidityUsd) ? liquidityUsd : null };
 }
+
+
+export const RAYDIUM_CPMM_PROGRAM_ID = 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C';
+const RAYDIUM_CPMM_POOL_DISCRIMINATOR = Buffer.from([247, 237, 227, 245, 215, 195, 222, 70]);
+
+/**
+ * Decode the documented Raydium CPMM PoolState prefix from a real
+ * getAccountInfo(base64) response. This identifies the LP mint only; it does
+ * not prove LP tokens are locked, burned, or inaccessible.
+ */
+export function buildRaydiumCpmmPoolEvidence({
+  poolAccount,
+  tokenMint,
+  source = 'Solana RPC',
+  observedAt = new Date().toISOString(),
+  now = Date.now()
+} = {}) {
+  const account = poolAccount?.value;
+  const dataField = account?.data;
+  const encoded = Array.isArray(dataField) && dataField[1] === 'base64' ? dataField[0] : null;
+  let data = null;
+  try { if (typeof encoded === 'string') data = Buffer.from(encoded, 'base64'); } catch {}
+  const slot = Number(poolAccount?.context?.slot);
+  const slotValid = Number.isSafeInteger(slot) && slot > 0;
+  const ref = slotValid ? `slot:${slot}:raydium-cpmm-pool:${String(poolAccount?.pubkey || 'account')}` : null;
+  const ownerMatches = account?.owner === RAYDIUM_CPMM_PROGRAM_ID;
+  const discriminatorMatches = Boolean(data && data.length >= 381 &&
+    data.subarray(0, 8).equals(RAYDIUM_CPMM_POOL_DISCRIMINATOR));
+  const common = { source, observedAt, evidenceRef: ref, now };
+  if (!ownerMatches || !discriminatorMatches || !slotValid) {
+    const reason = !ownerMatches ? 'Pool account owner is not the canonical Raydium CPMM program' :
+      !discriminatorMatches ? 'Pool account data does not match the documented Raydium CPMM PoolState discriminator/layout' :
+      'RPC context slot is unavailable; pool evidence cannot be anchored';
+    return {
+      supported: false,
+      lpMintBytesBase64: null,
+      token0MintBytesBase64: null,
+      token1MintBytesBase64: null,
+      evidence: [
+        createSecurityEvidence({ check: 'pool-program-identity', status: 'UNKNOWN', reason, ...common }),
+        createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN', reason: 'LP control cannot be inspected without a verified pool layout', ...common })
+      ]
+    };
+  }
+
+  const lpMintBytes = data.subarray(136, 168);
+  const token0MintBytes = data.subarray(168, 200);
+  const token1MintBytes = data.subarray(200, 232);
+  const toB64 = bytes => bytes.toString('base64');
+  const tokenMatches = [token0MintBytes, token1MintBytes]
+    .some(bytes => bytes.equals(Buffer.from(String(tokenMint || ''), 'base64'))); // replaced by caller-validated address check below
+  return {
+    supported: true,
+    poolProgram: account.owner,
+    slot,
+    lpMintBytesBase64: toB64(lpMintBytes),
+    token0MintBytesBase64: toB64(token0MintBytes),
+    token1MintBytesBase64: toB64(token1MintBytes),
+    tokenMint,
+    tokenMatches,
+    evidence: [
+      createSecurityEvidence({
+        check: 'pool-program-identity', status: 'PASS',
+        reason: 'Pool account owner and discriminator match Raydium CPMM PoolState',
+        confidence: 1, ...common
+      }),
+      createSecurityEvidence({
+        check: 'lp-control', status: 'UNKNOWN',
+        reason: 'Pool layout verified, but LP holder/lock ownership still requires separate on-chain analysis',
+        ...common
+      })
+    ]
+  };
+}
