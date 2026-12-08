@@ -1,6 +1,6 @@
 # MEME.RADAR V6 — Security & On-chain Intelligence
 
-**Source of truth:** `main`. Security-first development is being prepared on the `security-first-v6` branch.
+**Source of truth:** `main`. Security-first V6 changes from PR #11 are merged into the default branch.
 
 ## Product scope
 
@@ -17,14 +17,14 @@ The product should:
 
 ## Production components
 
-- **Dashboard:** `index.html`, currently deployed at `https://memeradar-v4.pages.dev`.
+- **Dashboard:** `index.html`, intended production hostname: `https://memeradar-v4.pages.dev`.
 - **State API:** Cloudflare Worker `memeradar-state-api`, backed by the existing D1 database.
 - **V6 public API:** Cloudflare Worker `memeradar-v6-public`.
 - **Wallet curator:** `smart-wallet-curator.mjs`, `smart_wallets.json`, funding-link detection, swap reconstruction and wallet outcome attribution.
 - **Event ingestion:** Helius webhook / RPC and the existing D1 sync path.
 - **Telegram:** alert delivery and operational telemetry.
 
-The old paper-trading bot, execution adapters, paper portfolio and trade ledgers are retained as legacy research artifacts for now. They are not part of the active product direction. The scheduled paper-bot GitHub Actions workflow is being removed. No live trading is enabled or authorized.
+The old paper-trading bot, execution adapters, paper portfolio and trade ledgers are retained as legacy research artifacts. They are not part of the active product direction. The scheduled paper-bot GitHub Actions workflow has been removed. No live trading is enabled or authorized.
 
 ## Safety and data policy
 
@@ -66,15 +66,14 @@ See [SECURITY-ENGINE-AUDIT.md](./SECURITY-ENGINE-AUDIT.md) for the repository au
 - Do not add a paid API, database, RPC provider or model dependency without explicit approval.
 - Preserve the existing Pages hostname and Worker/D1 bindings unless a migration is separately tested and approved.
 
-
 ## Raydium security coverage
 
-The V6 security engine now recognizes both Raydium CPMM and CLMM pool layouts.
+The V6 security engine recognizes both Raydium CPMM and CLMM pool layouts.
 
 - **CPMM:** validates the canonical pool account, LP mint, Burn & Earn lock-state records, Fee Key-derived PDAs and the shared LP escrow. Candidate escrow-accounting equations remain diagnostic; they do not produce an LP-control PASS.
 - **CLMM:** validates the 1544-byte PoolState, 241-byte Burn & Earn LockedClmmPositionState, Fee-Key-derived lock PDA, 281-byte personal-position account, position NFT mint/PDA, lock-authority token-account custody and Fee Key mint/current-holder evidence.
 - The bot checks up to eight CLMM lock records per pool run. If more records exist, or any required observation is incomplete, the corresponding evidence remains UNKNOWN. Custody and Fee Key PASS are separate from the overall LP-control verdict.
-- **LP-control remains UNKNOWN** until we have sufficient evidence for program-level withdrawal semantics and comprehensive pool-level coverage. A locked NFT custody snapshot is not a guarantee against all future or protocol-level failure modes.
+- **LP-control remains UNKNOWN** until there is sufficient evidence for program-level withdrawal semantics and comprehensive pool-level coverage. A locked NFT custody snapshot is not a guarantee against all future or protocol-level failure modes.
 
 ### CLMM mainnet fixture
 
@@ -91,6 +90,6 @@ The raw JSON artifact is retained in GitHub Actions for 14 days. It contains pub
 
 Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. Enter a pool address to inspect that pool, or leave it blank for a bounded global sample. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
 
-### Deployment status
+## Deployment status
 
-Cloudflare Pages automatically builds branch previews for pull requests. The security-first-v6 preview is not the production main deployment. Production release still requires merging PR #11 after all required checks pass. The existing State API Worker and D1 bindings are not changed by the Raydium adapter work.
+PR #11 is merged into `main`. Cloudflare confirms that the production Pages project `memeradar-v4` successfully deployed commit `d77661afdda3c08becb80bd03f9dbdf1c341df5a` from `main` on 2026-12-08; the canonical production deployment completed successfully. This verifies the dashboard Pages deployment, not the backend services.\n\nThe Cloudflare Worker inventory shows `memeradar-state-api` last modified on 2026-11-26 and `memeradar-v6-public` last modified on 2026-11-26, before the V6 security-first merge. They have not yet been redeployed from the merged V6 source. The existing D1 database was queried read-only and contains the expected application tables: `curated_smart_wallets`, `portfolio_state`, `smart_wallet_buys` and `token_gate_status` (plus Cloudflare's internal `_cf_KV` table); this confirms table presence, not that every migration or data path is correct. The current repository State API source still exposes legacy portfolio/trading-era behavior and must be refactored and reviewed before any redeployment. End-to-end webhook ingestion and Telegram delivery also need separate verification. Do not call the full platform production-ready until the Workers, D1 schema/data, webhook ingestion and Telegram path are checked together.
