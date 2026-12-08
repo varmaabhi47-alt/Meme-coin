@@ -337,8 +337,8 @@ async function persistScheduledReport(env, report, sourceStatus, observedAt) {
   const token=String(env.TELEGRAM_BOT_TOKEN||"").trim();
   const chat=String(env.TELEGRAM_CHAT_ID||"").trim();
   if (token && chat && report.verdict==="HIGH_RISK" && previous?.last_verdict!=="HIGH_RISK") {
-    const findings=(report.riskFindings||[]).slice(0,8).map(x=>`• ${x.check}: ${x.reason} [${x.source||"source unavailable"}] ${x.evidenceRef||""}`).join("\n");
-    const message=`🚨 MEME.RADAR HIGH RISK\nMint: ${report.mint}\nVerdict: ${report.verdict}\nObserved: ${observedAt}\n\nEvidence-backed findings:\n${findings}\n\nFull evidence: https://memeradar-v4.pages.dev/\nRead-only intelligence; not a safety guarantee.`;
+    const findings=(report.evidence||[]).map(x=>`${x.status} · ${x.check}: ${x.reason||"No reason supplied"} | source=${x.source||"unknown"} | ref=${x.evidenceRef||"none"}`).join("\n");
+    const message=`🚨 MEME.RADAR HIGH RISK\nMint: ${report.mint}\nVerdict: ${report.verdict}\nObserved: ${observedAt}\nCoverage: ${report.coverage?.passed||0} pass / ${report.coverage?.failed||0} fail / ${report.coverage?.unresolved||0} unknown or stale\n\nFull evidence ledger:\n${findings}\n\nDashboard: https://memeradar-v4.pages.dev/\nRead-only intelligence; not a safety guarantee.`.slice(0,3900);
     const response=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{
       method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({chat_id:chat,text:message,disable_web_page_preview:true}),
