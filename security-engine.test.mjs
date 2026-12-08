@@ -690,3 +690,35 @@ function encodeTestBase58(bytes) {
   while (zeroes < bytes.length && bytes[zeroes] === 0) zeroes++;
   return '1'.repeat(zeroes) + encoded;
 }
+
+
+test('Raydium CLMM custody and Fee Key evidence are separate from the always-UNKNOWN LP-control verdict', async () => {
+  const { buildRaydiumClmmLockEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID } = await import('./security-engine.mjs');
+  const data = Buffer.alloc(241);
+  Buffer.from('34170507aa5a6cd5', 'hex').copy(data);
+  Buffer.alloc(32, 3).copy(data, 9);
+  Buffer.alloc(32, 4).copy(data, 41);
+  Buffer.alloc(32, 5).copy(data, 73);
+  Buffer.alloc(32, 6).copy(data, 105);
+  Buffer.alloc(32, 7).copy(data, 137);
+  const programAccounts = { context: { slot: 12345 }, value: [{
+    pubkey: 'canonical-lock-pda',
+    account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [data.toString('base64'), 'base64'] }
+  }]};
+  const deriveLockedPositionPda = mint => mint === encodeTestBase58(Buffer.alloc(32, 7)) ? 'canonical-lock-pda' : '';
+  const passing = buildRaydiumClmmLockEvidence({
+    programAccounts, poolAddress: encodeTestBase58(Buffer.alloc(32, 4)), deriveLockedPositionPda,
+    positionCustodyChecks: [{ status: 'PASS' }],
+    feeKeyChecks: [{ status: 'PASS' }],
+    observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(passing.evidence.find(x => x.check === 'raydium-clmm-position-custody').status, 'PASS');
+  assert.equal(passing.evidence.find(x => x.check === 'raydium-clmm-fee-key').status, 'PASS');
+  assert.equal(passing.evidence.find(x => x.check === 'lp-control').status, 'UNKNOWN');
+  const failed = buildRaydiumClmmLockEvidence({
+    programAccounts, poolAddress: encodeTestBase58(Buffer.alloc(32, 4)), deriveLockedPositionPda,
+    positionCustodyChecks: [{ status: 'FAIL' }],
+    observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(failed.evidence.find(x => x.check === 'raydium-clmm-position-custody').status, 'FAIL');
+});
