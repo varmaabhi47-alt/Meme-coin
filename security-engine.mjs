@@ -647,7 +647,7 @@ function encodeBase58(bytes) {
  * is Anchor's SHA-256("account:LockedCpLiquidityState") prefix. The official
  * interface and SDK agree on the Fee-Key-derived PDA seed. However, no live
  * mainnet account fixture has yet been checked in this work session, and this
- * function always keeps lp-control UNKNOWN pending escrow/Fee Key verification.
+ * function always keeps lp-control UNKNOWN until escrow accounting is independently verified.
  */
 export function buildRaydiumCpLockEvidence({
   programAccounts,
