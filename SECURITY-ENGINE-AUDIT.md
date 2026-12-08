@@ -1,0 +1,89 @@
+# MEME.RADAR V6.1 — Security Engine Audit
+
+Date: 2026-12-08
+Branch: `security-first-v6`
+Scope: static source inspection of the current `main` branch. No production deployment or live provider test was performed as part of this audit.
+
+## Executive finding
+
+The repository already contains useful building blocks: token scoring/security gates, creator and holder analysis, cross-token wallet clustering, swap reconstruction, funding-link detection, wallet outcome attribution, smart-money confluence, Helius event ingestion, Cloudflare D1 persistence and Telegram delivery.
+
+However, the existence of a module is not proof that its detection is accurate, complete or running in production. The active work should focus on evidence quality, false-positive/false-negative measurement and independent security verdicts.
+
+## Confirmed repository observations
+
+1. `meme-radar-v5-intelligence.mjs` exports `scoreCandidate`, `evaluateSolanaHardSecurityGates`, `calculateTopHolderConcentration`, `analyzeCreatorSignals`, `summarizeCrossTokenClusters` and discovery prefilters.
+2. The scoring function is heuristic. It combines liquidity, demand, activity, momentum, turnover and a binary security pass input. It is not a calibrated probability of safety.
+3. The scoring function applies a hard reject when the supplied security result does not explicitly pass. That is a useful fail-closed starting point, but the full gate implementation and its provider evidence need dedicated tests.
+4. `smart-wallet-curator.mjs` uses standard Solana RPC transaction/signature methods, enforces a Helius API-key requirement for live curator RPC, tracks a monthly request-credit budget and caps configured RPS at six.
+5. The curator imports swap reconstruction, funding-link detection, wallet outcome attribution and research-mint discovery modules.
+6. The README and dashboard previously presented paper trading as an active product workflow. The paper-bot workflow ran every five minutes and also on selected pushes. This workflow is removed from the security-first branch; historical paper artifacts and execution source remain for reference until a separately reviewed cleanup.
+7. The repository's GitHub Actions CI can run syntax checks and tests, but no CI result is claimed by this audit.
+
+## Priority gaps to close
+
+### P0 — Evidence contract and fail-closed semantics
+- Define a typed result for every check: `PASS`, `FAIL`, `UNKNOWN`, `STALE`, with source, observedAt, raw evidence reference, reason and confidence.
+- Ensure missing RPC fields, provider timeouts, partial token-account scans and stale cache entries cannot produce a pass.
+- Separate token identity verification from token safety.
+- Keep critical gates outside weighted scores so a high market score cannot cancel a critical security failure.
+
+### P0 — Solana token authority and extension coverage
+- Test classic SPL Token and Token-2022 separately.
+- Inspect mint authority, freeze authority, permanent delegate, transfer-fee configuration, transfer hooks, default account state, non-transferable and other applicable extensions.
+- Record the exact mint/program/account evidence and slot.
+- Treat unsupported extensions as UNKNOWN/CAUTION rather than assuming safety.
+
+### P0 — Liquidity and sellability
+- Verify pool program, pool identity, quote/base reserves and LP/position ownership using supported on-chain account layouts.
+- Distinguish burned/locked liquidity claims from verified ownership and withdrawal constraints.
+- Simulate a sell only when the source is a genuine read-only quote/simulation endpoint; do not submit transactions.
+- Treat a missing route or quote as UNKNOWN, not proof of honeypot or proof of sellability.
+
+### P1 — Launch bundle and coordinated-wallet detection
+- Reconstruct launch-window transactions and identify common funders, shared authorities and synchronized acquisition patterns.
+- Avoid equating same-block purchases alone with malicious coordination.
+- Preserve graph edges with transaction signatures and timestamps.
+- Detect likely exchange/router/common-service funding as confounders.
+
+### P1 — Swap reconstruction and wallet PnL
+- Test aggregator and major Solana AMM paths, token decimals, wrapped SOL, fees, transfers, partial fills and multi-hop routes.
+- Do not attribute transfers or unsupported transactions as swaps.
+- Track realized and unrealized results separately; include fees and mark-to-market source/time.
+- Require minimum sample size and uncertainty intervals before ranking wallets.
+
+### P1 — Historical validation
+- Persist point-in-time token snapshots and the exact evidence used for each verdict.
+- Label outcomes at fixed horizons (e.g. 1h, 6h, 24h, 7d) using reproducible price/liquidity data.
+- Measure precision, recall, false-positive rate, false-negative rate, calibration and detection lead time.
+- Prevent look-ahead bias: only use data available at the original decision timestamp.
+
+### P2 — Operations and observability
+- Surface provider health, RPC credit use, webhook lag, D1 sync status, missing fields and last successful scan.
+- Add replayable incident records and idempotency keys.
+- Keep secrets out of logs and browser code.
+- Add a kill switch for ingestion/alerts if provider data quality degrades.
+
+## Implementation sequence
+
+1. Build the shared evidence/result contract and unit tests.
+2. Audit and test Solana authority/Token-2022 gates.
+3. Audit liquidity, LP ownership and sellability evidence.
+4. Add launch-bundle/funding-cluster analysis with explainable graph edges.
+5. Validate swap reconstruction and wallet PnL with fixture transactions.
+6. Build point-in-time historical evaluation before tuning scores.
+7. Integrate security verdicts into Telegram and dashboard without reintroducing trade execution.
+
+## Explicit non-goals
+
+- No live trading, transaction signing or automated order execution.
+- No paper-trading loop as an active product feature.
+- No fabricated scores, mocked provider data or unverified wallet labels.
+- No paid infrastructure dependency without approval.
+- No claim that any token is guaranteed safe.
+
+## Change made on this branch
+
+- Removed the scheduled paper-bot GitHub Actions workflow so it cannot keep running on a five-minute schedule after this branch is merged.
+- Updated product metadata and README to describe security/intelligence as the active scope.
+- Preserved the legacy bot, execution adapter, historical paper portfolio and trade records as source/reference artifacts pending a separate, tested cleanup.
