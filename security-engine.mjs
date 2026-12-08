@@ -393,13 +393,13 @@ export function buildRaydiumCpmmPoolEvidence({
 
 
 /**
- * Reconcile Raydium CPMM Burn & Earn lock states with the shared LP escrow
- * token account and each transferable Fee Key NFT. accountBatch must be one
- * getMultipleAccounts(jsonParsed) snapshot containing every address listed in
- * accountAddresses. The lock records are re-decoded from that same snapshot.
+ * Validate Raydium CPMM Burn & Earn escrow identity and Fee Key ownership.
  *
- * This function is deliberately fail-closed: missing, stale, partial, or
- * inconsistent observations remain UNKNOWN rather than being treated as proof.
+ * The official account schema exposes locked, claimed and unclaimed LP-fee
+ * counters, but the authoritative on-chain accounting equation between those
+ * counters and the shared escrow balance has not been independently verified.
+ * Consequently this helper records the comparison but NEVER emits lp-control
+ * PASS. Missing, stale, partial or inconsistent observations remain UNKNOWN.
  */
 export function buildRaydiumCpLockControlEvidence({
   lockAudit,
@@ -467,6 +467,8 @@ export function buildRaydiumCpLockControlEvidence({
   const firstLock = freshLockAudit?.locks?.[0] || lockAudit?.locks?.[0];
   const lpMint = firstLock?.lpMint || null;
   const totalLocked = freshLockAudit?.totalLockedLpAmountRaw ?? '0';
+  const totalClaimed = (freshLockAudit?.locks || []).reduce((sum, row) => sum + BigInt(row.claimedLpAmountRaw || '0'), 0n).toString();
+  const totalUnclaimed = (freshLockAudit?.locks || []).reduce((sum, row) => sum + BigInt(row.unclaimedLpAmountRaw || '0'), 0n).toString();
 
   const escrowAccount = escrowAddress ? accountMap.get(String(escrowAddress)) : null;
   const escrowInfo = escrowAccount?.data?.parsed?.info;
@@ -488,9 +490,6 @@ export function buildRaydiumCpLockControlEvidence({
       amountRaw: escrowInfo.tokenAmount.amount,
       decimals: escrowInfo.tokenAmount.decimals
     };
-    if (BigInt(escrow.amountRaw) !== BigInt(totalLocked)) {
-      errors.push('The shared LP escrow balance does not exactly equal the sum of verified locked_lp_amount values');
-    }
   }
 
   for (const [mint, response] of largestEntries) {
@@ -499,12 +498,13 @@ export function buildRaydiumCpLockControlEvidence({
     const top = Array.isArray(response?.value) ? response.value[0] : null;
     const tokenAccount = top?.address ? accountMap.get(String(top.address)) : null;
     const tokenInfo = tokenAccount?.data?.parsed?.info;
+    const mintAuthorityValid = mintInfo?.mintAuthority === authority || mintInfo?.mintAuthority === null;
     const mintValid = Boolean(
       mintAccount?.owner === tokenProgram &&
       mintAccount?.data?.parsed?.type === 'mint' &&
       mintInfo?.decimals === 0 &&
       String(mintInfo?.supply) === '1' &&
-      mintInfo?.mintAuthority === authority
+      mintAuthorityValid
     );
     const holderValid = Boolean(
       top && String(top.amount) === '1' && top.decimals === 0 &&
@@ -533,20 +533,30 @@ export function buildRaydiumCpLockControlEvidence({
     feeKeys.length === (freshLockAudit?.locks?.length || 0);
   if (!allFeeKeysVerified) errors.push('Not every verified lock record has a uniquely validated Fee Key NFT and current holder');
 
-  const supported = Boolean(
+  const observationsComplete = Boolean(
     !verificationError &&
     freshLockAudit?.supported &&
     escrowValid &&
-    escrow &&
-    BigInt(escrow.amountRaw) === BigInt(totalLocked) &&
     allFeeKeysVerified &&
     errors.length === 0 &&
-    BigInt(totalLocked) > 0n &&
     batchSlotValid
   );
-  const reason = supported
-    ? 'Every CPMM lock record was revalidated at the final RPC snapshot; the shared lock-authority LP escrow balance exactly matches aggregate locked LP, and every Fee Key is a one-of-one SPL NFT with a validated current holder'
-    : errors.join('; ') || 'The available observations do not establish complete LP lock control';
+  const escrowBalanceRaw = escrow?.amountRaw ?? null;
+  const deltaVsLockedOnlyRaw = escrowBalanceRaw === null
+    ? null
+    : (BigInt(escrowBalanceRaw) - BigInt(totalLocked)).toString();
+  const reconciliation = {
+    status: 'UNKNOWN',
+    escrowBalanceRaw,
+    lockedLpAmountRaw: String(totalLocked),
+    claimedLpAmountRaw: String(totalClaimed),
+    unclaimedLpAmountRaw: String(totalUnclaimed),
+    deltaVsLockedOnlyRaw,
+    reason: 'The published state includes claimed and unclaimed LP-fee counters, but the authoritative equation relating those counters to the shared escrow balance has not been verified against deployed program logic and a live account/transaction fixture'
+  };
+  const reason = observationsComplete
+    ? 'The lock states, escrow ATA identity and Fee Key NFTs were validated in a common RPC snapshot. The raw escrow balance and all LP-fee counters were recorded, but their accounting equation is not yet proven; LP control remains UNKNOWN'
+    : errors.join('; ') || 'The available observations do not establish complete LP lock evidence';
 
   const evidenceRef = batchSlotValid && lpMint
     ? 'slot:' + batchSlot + ':raydium-cpmm-lock-control:' + lpMint
@@ -554,47 +564,52 @@ export function buildRaydiumCpLockControlEvidence({
   const evidence = [
     createSecurityEvidence({
       check: 'raydium-cp-lock-escrow',
-      status: supported ? 'PASS' : 'UNKNOWN',
+      status: escrowValid && batchSlotValid ? 'PASS' : 'UNKNOWN',
       source: batchSlotValid ? source : null,
       observedAt: batchSlotValid ? observedAt : null,
       evidenceRef,
-      reason,
-      confidence: supported ? 0.98 : 0,
+      reason: escrowValid
+        ? 'The shared LP escrow account has the expected SPL Token program owner, canonical lock authority, LP mint and initialized token-account state; balance reconciliation remains UNKNOWN'
+        : reason,
+      confidence: escrowValid ? 0.95 : 0,
       maxAgeMs: 2 * 60_000,
       now
     }),
     createSecurityEvidence({
       check: 'raydium-cp-fee-key',
-      status: supported ? 'PASS' : 'UNKNOWN',
+      status: allFeeKeysVerified && batchSlotValid ? 'PASS' : 'UNKNOWN',
       source: batchSlotValid ? source : null,
       observedAt: batchSlotValid ? observedAt : null,
       evidenceRef,
-      reason,
-      confidence: supported ? 0.98 : 0,
+      reason: allFeeKeysVerified
+        ? 'Every Fee Key mint and current token-account holder passed the unique-NFT checks'
+        : reason,
+      confidence: allFeeKeysVerified ? 0.95 : 0,
       maxAgeMs: 2 * 60_000,
       now
     }),
     createSecurityEvidence({
       check: 'lp-control',
-      status: supported ? 'PASS' : 'UNKNOWN',
+      status: 'UNKNOWN',
       source: batchSlotValid ? source : null,
       observedAt: batchSlotValid ? observedAt : null,
       evidenceRef,
-      reason,
-      confidence: supported ? 0.98 : 0,
+      reason: reconciliation.reason,
+      confidence: 0,
       maxAgeMs: 2 * 60_000,
       now
     })
   ];
 
   return {
-    supported,
-    status: supported ? 'PASS' : 'UNKNOWN',
+    supported: observationsComplete,
+    status: 'UNKNOWN',
     slot: batchSlotValid ? batchSlot : null,
     escrow,
     feeKeys,
     locks: freshLockAudit?.locks || [],
     totalLockedLpAmountRaw: String(totalLocked),
+    reconciliation,
     errors,
     reason,
     evidence
