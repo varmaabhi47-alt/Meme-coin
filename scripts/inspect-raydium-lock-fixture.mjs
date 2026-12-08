@@ -381,7 +381,7 @@ function groupGlobalLockScan(scan) {
     }
     groups.get(key).rows.push(row);
   }
-  return [...groups.values()].sort((a, b) => b.rows.length - a.rows.length);
+  return [...groups.values()].sort((a, b) => a.rows.length - b.rows.length);
 }
 
 function encodeBase58(bytes) {
