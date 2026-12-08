@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout security-first branch
         uses: actions/checkout@v5
+        with:
+          ref: security-first-v6
       - name: Set up Node.js 24
         uses: actions/setup-node@v5
         with:
