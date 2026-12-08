@@ -1,6 +1,7 @@
 name = "memeradar-v6-public"
 main = "worker.js"
 compatibility_date = "2026-11-25"
+compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
 binding = "DB"
