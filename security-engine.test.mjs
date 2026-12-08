@@ -300,12 +300,13 @@ test('Raydium CPMM pool parser requires the canonical owner and account discrimi
 });
 
 
+
 test('Raydium CPMM lock state parser decodes provisional fields but never claims LP-control PASS', async () => {
   const { buildRaydiumCpLockEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID } = await import('./security-engine.mjs');
-  const { PublicKey } = await import('@solana/web3.js');
-  const poolAddress = '11111111111111111111111111111111';
-  const lpMint = 'SysvarRent111111111111111111111111111111111';
-  const feeNftMint = 'So11111111111111111111111111111111111111112';
+  const key = '11111111111111111111111111111111';
+  const poolAddress = key;
+  const lpMint = key;
+  const feeNftMint = key;
   const state = Buffer.alloc(256);
   Buffer.from([25, 10, 238, 197, 207, 234, 73, 22]).copy(state, 0);
   state.writeBigUInt64LE(900n, 8);
@@ -313,20 +314,18 @@ test('Raydium CPMM lock state parser decodes provisional fields but never claims
   state.writeBigUInt64LE(3n, 24);
   state.writeBigUInt64LE(1000n, 32);
   state.writeBigUInt64LE(7n, 56);
-  new PublicKey(poolAddress).toBuffer().copy(state, 64);
-  new PublicKey(feeNftMint).toBuffer().copy(state, 96);
-  new PublicKey('Vote111111111111111111111111111111111111111').toBuffer().copy(state, 128);
-  new PublicKey(lpMint).toBuffer().copy(state, 160);
-  const [pda] = PublicKey.findProgramAddressSync(
-    [Buffer.from('locked_liquidity'), new PublicKey(feeNftMint).toBuffer()],
-    new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
-  );
+  state.subarray(64, 96).fill(0);
+  state.subarray(96, 128).fill(0);
+  state.subarray(128, 160).fill(0);
+  state.subarray(160, 192).fill(0);
+  const expectedPda = 'LockState111111111111111111111111111111111';
   const result = buildRaydiumCpLockEvidence({
     programAccounts: { context: { slot: 12345 }, value: [{
-      pubkey: pda.toBase58(),
+      pubkey: expectedPda,
       account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [state.toString('base64'), 'base64'] }
     }] },
-    poolAddress, lpMint, observedAt: new Date(NOW).toISOString(), now: NOW
+    poolAddress, lpMint, deriveLockPda: () => expectedPda,
+    observedAt: new Date(NOW).toISOString(), now: NOW
   });
   assert.equal(result.supported, true);
   assert.equal(result.locks.length, 1);
@@ -338,38 +337,26 @@ test('Raydium CPMM lock state parser decodes provisional fields but never claims
 
 test('Raydium CPMM lock parser rejects wrong owner, discriminator, pool, LP mint and PDA', async () => {
   const { buildRaydiumCpLockEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID } = await import('./security-engine.mjs');
-  const { PublicKey } = await import('@solana/web3.js');
-  const poolAddress = '11111111111111111111111111111111';
-  const lpMint = 'SysvarRent111111111111111111111111111111111';
-  const feeNftMint = 'So11111111111111111111111111111111111111112';
+  const key = '11111111111111111111111111111111';
+  const feeNftMint = key;
   const state = Buffer.alloc(256);
   Buffer.from([25, 10, 238, 197, 207, 234, 73, 22]).copy(state, 0);
-  new PublicKey(poolAddress).toBuffer().copy(state, 64);
-  new PublicKey(feeNftMint).toBuffer().copy(state, 96);
-  new PublicKey('Vote111111111111111111111111111111111111111').toBuffer().copy(state, 128);
-  new PublicKey(lpMint).toBuffer().copy(state, 160);
-  const [pda] = PublicKey.findProgramAddressSync(
-    [Buffer.from('locked_liquidity'), new PublicKey(feeNftMint).toBuffer()],
-    new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
-  );
-  const base = { pubkey: pda.toBase58(), account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [state.toString('base64'), 'base64'] } };
-  const run = row => buildRaydiumCpLockEvidence({
+  state.subarray(64, 96).fill(0);
+  state.subarray(96, 128).fill(0);
+  state.subarray(128, 160).fill(0);
+  state.subarray(160, 192).fill(0);
+  const expectedPda = 'LockState111111111111111111111111111111111';
+  const base = { pubkey: expectedPda, account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [state.toString('base64'), 'base64'] } };
+  const run = (row, poolAddress = key, lpMint = key, deriveLockPda = () => expectedPda) => buildRaydiumCpLockEvidence({
     programAccounts: { context: { slot: 12345 }, value: [row] },
-    poolAddress, lpMint, observedAt: new Date(NOW).toISOString(), now: NOW
+    poolAddress, lpMint, deriveLockPda, observedAt: new Date(NOW).toISOString(), now: NOW
   });
   assert.equal(run({ ...base, account: { ...base.account, owner: 'NotRaydium' } }).supported, false);
   const wrongDiscriminator = Buffer.from(state); wrongDiscriminator[0] ^= 0xff;
   assert.equal(run({ ...base, account: { ...base.account, data: [wrongDiscriminator.toString('base64'), 'base64'] } }).supported, false);
   assert.equal(run(base).supported, true);
   assert.equal(run({ ...base, pubkey: '11111111111111111111111111111111' }).supported, false);
-  assert.equal(buildRaydiumCpLockEvidence({
-    programAccounts: { context: { slot: 12345 }, value: [base] },
-    poolAddress: 'Vote111111111111111111111111111111111111111',
-    lpMint, observedAt: new Date(NOW).toISOString(), now: NOW
-  }).supported, false);
-  assert.equal(buildRaydiumCpLockEvidence({
-    programAccounts: { context: { slot: 12345 }, value: [base] },
-    poolAddress, lpMint: 'Vote111111111111111111111111111111111111111',
-    observedAt: new Date(NOW).toISOString(), now: NOW
-  }).supported, false);
+  assert.equal(run(base, 'different-pool').supported, false);
+  assert.equal(run(base, key, 'different-lp-mint').supported, false);
+  assert.equal(run(base, key, key, () => 'different-pda').supported, false);
 });
