@@ -562,7 +562,7 @@ export function buildRaydiumCpLockControlEvidence({
     reason: 'Candidate balance equations are diagnostic comparisons only. The authoritative equation relating the published counters to the shared escrow balance has not been verified against deployed program logic and a live account/transaction fixture'
   };
   const reason = observationsComplete
-    ? 'The lock states, escrow ATA identity and Fee Key NFTs were validated in a common RPC snapshot. The raw escrow balance and all LP-fee counters were recorded, but their accounting equation is not yet proven; LP control remains UNKNOWN'
+    ? 'The lock states and escrow ATA identity were validated in a common RPC snapshot. One mainnet sample supports the accounting relationship when unclaimed_lp_amount is zero, but nonzero-unclaimed behavior and a cross-pool invariant remain unverified; LP control remains UNKNOWN'
     : errors.join('; ') || 'The available observations do not establish complete LP lock evidence';
 
   const evidenceRef = batchSlotValid && lpMint
