@@ -6,7 +6,7 @@ function mockDb(){
  let row={id:'main',payload:JSON.stringify({cashUsd:100,startingBankroll:100,openPositions:[],closedTrades:[],cooldowns:{},decisionLog:[]}),version:9,updated_at:'2026-11-25T09:00:00.000Z'};
  const buys=new Set();
  return {get row(){return row;},prepare(sql){let args=[];return{bind(...values){args=values;return this;},async first(){
-   if(sql.includes('SELECT payload, version, updated_at'))return row;
+   if(sql.includes('SELECT payload, version, updated_at')||sql.includes('SELECT payload,version,updated_at'))return row;
    if(sql.includes('SELECT version,updated_at'))return{version:row.version,updated_at:row.updated_at};
    if(sql.includes('SELECT COUNT(DISTINCT wallet)'))return{wallets:2,latest:Date.now()};
    return null;
