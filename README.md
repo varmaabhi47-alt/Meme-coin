@@ -135,3 +135,10 @@ The public mint-security endpoint:
 - Surfaces RPC failures and rate limits rather than translating them into a safety PASS.
 
 The in-memory request budget is an abuse guardrail, not a globally coordinated quota. Configure Cloudflare-level rate limiting before treating this public endpoint as resistant to distributed abuse.
+
+
+## Deploying the secured State API Worker
+
+The State API keeps the existing D1 binding and Helius ingestion endpoints. The legacy unauthenticated `/public-state` route now requires `BOT_SYNC_SECRET`; the authenticated `/state` compatibility endpoint remains for legacy local tooling. No D1 schema migration is performed by deployment.
+
+Use the manual GitHub Actions workflow `Deploy secured State API Worker` after the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured. The workflow checks that Cloudflare Worker secrets `BOT_SYNC_SECRET` and `HELIUS_WEBHOOK_SECRET` already exist before deploying. It refuses to deploy if any credential is missing.
