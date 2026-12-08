@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-08T15:38:46.003Z",
+  "network": "Solana mainnet-beta",
+  "source": "official public Solana mainnet RPC",
+  "pool": {
+    "address": "5QeuZTe45piQgn6fVkDWCqPksb23NGrR4rWHskXvBkmQ",
+    "programId": "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C",
+    "accountSlot": 479045302
+  },
+  "lpMint": "93zYAACZR7LidH4q1RBoV1TBw98hbosnBfKnZR4fDMhg",
+  "lockProgramId": "LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE",
+  "lockAuthority": "3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH",
+  "lockState": {
+    "address": "163ZFY2w2U7UZWsQARN3UF9ZPquvJ6wuxyG1tvoDo3g",
+    "feeNftMint": "9qaDrg372wh31YtgrB88ZvquzqLmpPWihLewFekDZucq",
+    "lockedOwner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+    "slot": 479045324,
+    "lockedLpAmountRaw": "3872954793721",
+    "claimedLpAmountRaw": "320671324748",
+    "unclaimedLpAmountRaw": "0",
+    "lastLpSupplyRaw": "3872954793821",
+    "lastKRaw": "17586500023299664579530936",
+    "recentEpoch": "1089"
+  },
+  "escrow": {
+    "address": "FzhzSemATJ179HMcXFXRrMgGXt9D78Cnf5ESZ9ebAGG5",
+    "slot": 479045324,
+    "tokenProgramId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "tokenAuthority": "3f7GcQFG397GAaEnv51zR6tsTVihYRydnydDD1cXekxH",
+    "mint": "93zYAACZR7LidH4q1RBoV1TBw98hbosnBfKnZR4fDMhg",
+    "rawBalance": "3872954793721",
+    "decimals": 9
+  },
+  "feeKeyMintSnapshot": {
+    "mint": "9qaDrg372wh31YtgrB88ZvquzqLmpPWihLewFekDZucq",
+    "tokenProgramId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "supplyRaw": "1",
+    "decimals": 0,
+    "mintAuthority": null,
+    "freezeAuthority": null,
+    "currentHolderVerified": false
+  },
+  "collectCpFeesTransactions": [
+    {
+      "signature": "4jN5h6Rn8Qs3QZuud498hKoj8Do7o3kjkD6diHLhqs1pcPcML8CQPZwV1J1xNLgBsMHvsfjQrz6qoCTfDBxYaADP",
+      "slot": 470560984,
+      "deltaAmountRaw": "3960494959",
+      "unclaimedAmountRaw": "0",
+      "lockedAmountRaw": "3876915288680",
+      "escrowPreBalanceRaw": "3876915288680",
+      "escrowPostBalanceRaw": "3872954793721"
+    },
+    {
+      "signature": "4uhdTDAg3GJPKfcBYErxMAWkuFhy99notCm9ofZhXjRWyDZCLXsaE3eNKcUf7es3jJtSH2W8NJqjrBYRKa9NwDUs",
+      "slot": 470559744,
+      "deltaAmountRaw": "273063656600",
+      "unclaimedAmountRaw": "0",
+      "lockedAmountRaw": "4149978945280",
+      "escrowPreBalanceRaw": "4149978945280",
+      "escrowPostBalanceRaw": "3876915288680"
+    },
+    {
+      "signature": "5HLBAyzhpmiwJQqvnAhM7tyrrovh7y7vYzsUYfTYNSTZGd3ZpKvA41XDsVRJyYUWi1vyVqcSNvgHvPVaMh16RsNr",
+      "slot": 470520136,
+      "deltaAmountRaw": "43647173189",
+      "unclaimedAmountRaw": "0",
+      "lockedAmountRaw": "4193626118469",
+      "escrowPreBalanceRaw": "4193626118469",
+      "escrowPostBalanceRaw": "4149978945280"
+    }
+  ],
+  "limitations": [
+    "One Raydium CPMM pool and one lock state only.",
+    "All three observed SettleCpFeeEvent records have unclaimed_amount equal to zero; this sample does not validate a nonzero unclaimed-fee balance.",
+    "The Fee Key mint supply and decimals were inspected, but its current token-account holder was not verified in this capture.",
+    "This fixture supports an empirical accounting hypothesis for this pool; it does not establish a universal invariant or justify an LP-control PASS."
+  ]
+}

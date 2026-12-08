@@ -13,7 +13,9 @@
  */
 
 import fs from 'node:fs/promises';
+import { PublicKey } from '@solana/web3.js';
 import { scoreCandidate, calculatePaperBuy, calculatePaperSell, detectBasicMarketWarnings, calculateTopHolderConcentration, analyzeCreatorSignals, summarizeCrossTokenClusters, evaluateDiscoveryPrefilter, calculateJupiterQuoteExit, analyzeNarrativeFootprint, summarizePaperLearning, evaluateSolanaHardSecurityGates } from './meme-radar-v5-intelligence.mjs';
+import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, buildRaydiumCpmmPoolEvidence, buildRaydiumCpLockEvidence, buildRaydiumCpLockControlEvidence, RAYDIUM_LP_LOCK_PROGRAM_ID, RAYDIUM_LP_LOCK_AUTHORITY_ID, evaluateSecurityEvidence } from './security-engine.mjs';
 import { evaluatePositionRisk, calculatePositionSize, checkCircuitBreakers, parseTelegramCommand, makeStateLock } from './meme-radar-v5-risk-engine.mjs';
 import { RpcCreditGuard, SolanaEventListener, extractMintsFromTransaction, extractWalletTokenBuys, createSmartMoneyConfluence, computeEdgeProof } from './path2-runtime.mjs';
 import { PaperExecutionAdapter, SolanaLiveExecutionAdapter } from './execution-adapter.mjs';
@@ -320,7 +322,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
   const cachedAudit = holderAuditCache.get(tokenAddress);
   if (cachedAudit && Date.now() - cachedAudit.ts < 900000) return cachedAudit.value;
   const endpoints = getSolanaRpcEndpoints();
-  const rpc = (method, params) => rpcGuard.rpc(endpoints, method, params, { credits: 1, cacheKey: 'solana:' + method + ':' + JSON.stringify(params) });
+  const rpc = (method, params, options = {}) => rpcGuard.rpc(endpoints, method, params, { credits: Number.isFinite(options?.credits) ? options.credits : 1, cacheKey: options?.cache === false ? null : 'solana:' + method + ':' + JSON.stringify(params) });
   try {
     const [largest, supply, mintInfo] = await Promise.all([
       rpc('getTokenLargestAccounts', [tokenAddress, { commitment: 'confirmed' }], 1),
@@ -335,10 +337,17 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     const holderOwners = (ownerResponse?.value || []).map(account => account?.data?.parsed?.info?.owner || null);
     const accountsWithOwners = accounts.map((account, index) => ({ ...account, owner: holderOwners[index] || null }));
     const info = mintInfo?.value?.data?.parsed?.info || {};
-    const tokenProgramId=String(mintInfo?.value?.owner||'');
-    const tokenExtensions=Array.isArray(info.extensions)?info.extensions.map(x=>String(x.extension||x.type||'')):null;
-    const mintAuthority = info.mintAuthority || null;
-    const freezeAuthority = info.freezeAuthority || null;
+    const mintSecurity = buildMintSecurityEvidence({
+      mintAddress: tokenAddress,
+      accountInfo: mintInfo,
+      slot: mintInfo?.context?.slot,
+      source: 'Solana RPC',
+      observedAt: new Date().toISOString()
+    });
+    const tokenProgramId = mintSecurity.programId;
+    const tokenExtensions = mintSecurity.extensions;
+    const mintAuthority = mintSecurity.mintAuthority;
+    const freezeAuthority = mintSecurity.freezeAuthority;
     let authoritySignatureCount = null;
     if (mintAuthority) {
       try {
@@ -361,7 +370,184 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     const creatorSignals = analyzeCreatorSignals({
       mintAuthority, freezeAuthority, authoritySignatureCount, holderOwners, priorAuthorityRows: priorRows
     });
-    creatorSignals.tokenProgramId=tokenProgramId;creatorSignals.tokenExtensions=tokenExtensions;
+    creatorSignals.tokenProgramId=tokenProgramId;
+    creatorSignals.tokenExtensions=tokenExtensions;
+    creatorSignals.securityEvidence=mintSecurity.evidence;
+    creatorSignals.lpPoolAudit = { status: 'UNKNOWN', reason: 'Pool adapter has not verified this DEX/pool layout' };
+    if (pairAddress) {
+      try {
+        const poolAccount = await rpc('getAccountInfo', [pairAddress, { encoding: 'base64', commitment: 'confirmed' }], { cache: false });
+        const poolAudit = buildRaydiumCpmmPoolEvidence({
+          poolAccount: { ...poolAccount, pubkey: pairAddress },
+          tokenMint: tokenAddress,
+          observedAt: new Date().toISOString()
+        });
+        creatorSignals.securityEvidence.push(...poolAudit.evidence);
+        if (poolAudit.supported) {
+          const lpMint = new PublicKey(Buffer.from(poolAudit.lpMintBytesBase64, 'base64')).toBase58();
+          const token0Mint = new PublicKey(Buffer.from(poolAudit.token0MintBytesBase64, 'base64')).toBase58();
+          const token1Mint = new PublicKey(Buffer.from(poolAudit.token1MintBytesBase64, 'base64')).toBase58();
+          if (![token0Mint, token1Mint].includes(tokenAddress)) {
+            throw new Error('Verified Raydium CPMM pool does not contain the audited token mint');
+          }
+          const [lpSupply, lpLargest] = await Promise.all([
+            rpc('getTokenSupply', [lpMint, { commitment: 'confirmed' }], { cache: false }),
+            rpc('getTokenLargestAccounts', [lpMint, { commitment: 'confirmed' }], { cache: false })
+          ]);
+          const lpAccounts = lpLargest?.value || [];
+          if (!lpAccounts.length) throw new Error('LP largest-account query returned no token accounts');
+          const lpOwnerResponse = lpAccounts.length
+            ? await rpc('getMultipleAccounts', [lpAccounts.map(x => x.address), { encoding: 'jsonParsed', commitment: 'confirmed' }], { cache: false })
+            : { value: [] };
+          if (!Array.isArray(lpOwnerResponse?.value) || lpOwnerResponse.value.length !== lpAccounts.length) {
+            throw new Error('LP largest-account owner lookup was incomplete');
+          }
+          const totalRaw = BigInt(lpSupply?.value?.amount || '0');
+          const topRows = lpAccounts.map((row, index) => ({
+            tokenAccount: row.address,
+            owner: lpOwnerResponse.value[index]?.data?.parsed?.info?.owner || null,
+            amountRaw: String(row.amount || '0'),
+            shareOfMintSupplyPct: totalRaw > 0n
+              ? Number((BigInt(row.amount || '0') * 1_000_000n) / totalRaw) / 10_000
+              : null
+          }));
+          if (topRows.some(row => !row.owner) || totalRaw <= 0n) {
+            throw new Error('LP supply or one or more LP token-account owners are unavailable');
+          }
+          let lockAudit = null;
+          try {
+            const lockAccounts = await rpc('getProgramAccounts', [RAYDIUM_LP_LOCK_PROGRAM_ID, {
+              encoding: 'base64',
+              commitment: 'confirmed',
+              withContext: true,
+              filters: [
+                { dataSize: 256 },
+                { memcmp: { offset: 160, bytes: lpMint } }
+              ]
+            }], { cache: false, credits: 10 });
+            lockAudit = buildRaydiumCpLockEvidence({
+              programAccounts: lockAccounts,
+              poolAddress: pairAddress,
+              lpMint,
+              deriveLockPda: feeNftMint => PublicKey.findProgramAddressSync(
+                [Buffer.from('locked_liquidity', 'utf8'), new PublicKey(feeNftMint).toBuffer()],
+                new PublicKey(RAYDIUM_LP_LOCK_PROGRAM_ID)
+              )[0].toBase58(),
+              observedAt: new Date().toISOString()
+            });
+          } catch (lockError) {
+            lockAudit = {
+              supported: false, locks: [], totalLockedLpAmountRaw: '0',
+              errors: [String(lockError?.message || lockError)],
+              evidence: [{
+                check: 'raydium-cp-lock-state-observation', status: 'UNKNOWN',
+                reason: 'Raydium LP-lock program account query failed: ' + String(lockError?.message || lockError)
+              }, {
+                check: 'lp-control', status: 'UNKNOWN',
+                reason: 'Raydium LP-lock program account query failed; lock status remains unverified'
+              }]
+            };
+          }
+          let controlAudit;
+          try {
+            if (!lockAudit.supported || !lockAudit.locks.length) {
+              throw new Error('No complete, validated Raydium CPMM lock-state set is available');
+            }
+            if (lockAudit.locks.length > 10) {
+              throw new Error('Fee Key verification cap exceeded; keeping LP control UNKNOWN to protect the free RPC budget');
+            }
+            const feeKeyMints = [...new Set(lockAudit.locks.map(lock => lock.feeNftMint))];
+            const feeKeyResponses = await Promise.all(feeKeyMints.map(mint =>
+              rpc('getTokenLargestAccounts', [mint, { commitment: 'confirmed' }], { cache: false })
+            ));
+            const feeKeyLargestAccounts = Object.fromEntries(
+              feeKeyMints.map((mint, index) => [mint, feeKeyResponses[index]])
+            );
+            const tokenProgramId = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+            const associatedTokenProgramId = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+            const escrowAddress = PublicKey.findProgramAddressSync([
+              new PublicKey(RAYDIUM_LP_LOCK_AUTHORITY_ID).toBuffer(),
+              tokenProgramId.toBuffer(),
+              new PublicKey(lpMint).toBuffer()
+            ], associatedTokenProgramId)[0].toBase58();
+            const feeKeyTokenAddresses = feeKeyResponses
+              .map(response => response?.value?.[0]?.address)
+              .filter(Boolean);
+            const accountAddresses = [...new Set([
+              escrowAddress,
+              ...lockAudit.locks.map(lock => lock.address),
+              ...feeKeyMints,
+              ...feeKeyTokenAddresses
+            ])];
+            const sourceSlots = [lockAudit.slot, ...feeKeyResponses.map(response => response?.context?.slot)];
+            if (sourceSlots.some(slot => !Number.isSafeInteger(Number(slot)) || Number(slot) <= 0)) {
+              throw new Error('A Fee Key largest-account response did not include a valid RPC context slot');
+            }
+            const minContextSlot = Math.max(...sourceSlots.map(Number));
+            const accountBatch = await rpc('getMultipleAccounts', [accountAddresses, {
+              encoding: 'jsonParsed',
+              commitment: 'confirmed',
+              minContextSlot
+            }], { cache: false });
+            controlAudit = buildRaydiumCpLockControlEvidence({
+              lockAudit,
+              accountBatch,
+              accountAddresses,
+              escrowAddress,
+              feeKeyLargestAccounts,
+              source: 'Solana RPC + official Raydium locking CPI account constraints',
+              observedAt: new Date().toISOString()
+            });
+          } catch (controlError) {
+            controlAudit = buildRaydiumCpLockControlEvidence({
+              lockAudit,
+              verificationError: String(controlError?.message || controlError),
+              source: 'Solana RPC + official Raydium locking CPI account constraints',
+              observedAt: new Date().toISOString()
+            });
+          }
+          creatorSignals.securityEvidence.push(
+            ...lockAudit.evidence.filter(item => !['lp-control', 'raydium-cp-lock-state-observation'].includes(item.check)),
+            ...controlAudit.evidence
+          );
+          creatorSignals.lpPoolAudit = {
+            status: 'OBSERVED',
+            dex: 'Raydium CPMM',
+            poolAddress: pairAddress,
+            lpMint,
+            tokenMints: [token0Mint, token1Mint],
+            rpcSlot: poolAudit.slot,
+            lpMintSupplyRaw: String(totalRaw),
+            largestHolderCount: topRows.length,
+            topHolderSharePct: Number(topRows.reduce((sum, row) => sum + (row.shareOfMintSupplyPct || 0), 0).toFixed(4)),
+            topHolders: topRows,
+            lockStateScan: {
+              supported: lockAudit.supported,
+              slot: lockAudit.slot ?? null,
+              lockCount: lockAudit.locks.length,
+              totalLockedLpAmountRaw: lockAudit.totalLockedLpAmountRaw,
+              locks: lockAudit.locks,
+              errors: lockAudit.errors
+            },
+            lockControlAudit: {
+              status: controlAudit.status,
+              observationsComplete: controlAudit.supported,
+              slot: controlAudit.slot,
+              escrow: controlAudit.escrow,
+              feeKeys: controlAudit.feeKeys,
+              totalLockedLpAmountRaw: controlAudit.totalLockedLpAmountRaw,
+              reconciliation: controlAudit.reconciliation,
+              errors: controlAudit.errors
+            },
+            controlVerdict: controlAudit.status,
+            controlReason: controlAudit.reason
+          };
+        }
+      } catch (lpError) {
+        creatorSignals.lpPoolAudit = { status: 'UNKNOWN', reason: String(lpError?.message || lpError) };
+        console.warn('LP_POOL_AUDIT_UNKNOWN pool=' + pairAddress + ' reason=' + creatorSignals.lpPoolAudit.reason);
+      }
+    }
     const currentObservation = { token: tokenAddress, creatorSignals };
     const relatedClusters = summarizeCrossTokenClusters([...priorRows, currentObservation])
       .filter(cluster => cluster.tokens.includes(tokenAddress));
@@ -660,6 +846,29 @@ async function monitorPositions({ discover = false } = {}) {
       let hardGate={pass:true,reasons:[]},bundleGate={pass:true,reason:'not-applicable'};
       if(pairObj.chainId==='solana'){
         hardGate=evaluateSolanaHardSecurityGates({mintAuthority:creatorData?.mintAuthority,freezeAuthority:creatorData?.freezeAuthority,holderDistribution:holderData,creatorSignals:creatorData,tokenProgramId:creatorData?.tokenProgramId,tokenExtensions:creatorData?.tokenExtensions});
+        const liquidityEvidence = buildLiquiditySecurityEvidence({
+          pair: p,
+          source: 'DexScreener pair snapshot',
+          observedAt: new Date().toISOString()
+        });
+        creatorData.securityEvidence = [
+          ...(creatorData?.securityEvidence || []),
+          ...liquidityEvidence.evidence
+        ];
+        const combinedSecurityVerdict = evaluateSecurityEvidence(
+          creatorData?.securityEvidence || [],
+          ['mint-authority', 'freeze-authority', 'token-2022-extensions', 'pool-liquidity-observation', 'lp-control']
+        );
+        if (combinedSecurityVerdict.verdict !== 'PASS') {
+          hardGate.pass = false;
+          hardGate.reasons.push('combined security evidence verdict: ' + combinedSecurityVerdict.verdict);
+          for (const item of combinedSecurityVerdict.unresolvedChecks || []) {
+            hardGate.reasons.push(item.check + ': ' + item.status + (item.reason ? ' — ' + item.reason : ''));
+          }
+          for (const item of combinedSecurityVerdict.failures || []) {
+            hardGate.reasons.push(item.check + ': FAIL' + (item.reason ? ' — ' + item.reason : ''));
+          }
+        }
         if(!hardGate.pass){intelligence.tier='REJECT';intelligence.hardReject=true;intelligence.reasons.push(...hardGate.reasons);}
         // Launch-bundle analysis is required for both legacy and wallet-originated entries.
         if(sec.pass&&hardGate.pass){
