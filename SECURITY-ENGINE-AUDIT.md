@@ -87,3 +87,22 @@ However, the existence of a module is not proof that its detection is accurate, 
 - Removed the scheduled paper-bot GitHub Actions workflow so it cannot keep running on a five-minute schedule after this branch is merged.
 - Updated product metadata and README to describe security/intelligence as the active scope.
 - Preserved the legacy bot, execution adapter, historical paper portfolio and trade records as source/reference artifacts pending a separate, tested cleanup.
+
+## Implementation progress — evidence contract V1
+
+The branch now contains:
+
+- `security-engine.mjs`: provider-agnostic evidence normalization and aggregate verdict logic.
+- `security-engine.test.mjs`: deterministic tests for evidence requirements, freshness, provider-error handling, missing checks and aggregate verdicts.
+- `package.json`: syntax verification now includes the new engine; the existing test glob includes its test file.
+
+Contract behavior:
+
+- `PASS` requires a named source, valid observation timestamp and traceable evidence reference.
+- A check older than its configured freshness window becomes `STALE`.
+- A provider timeout or incomplete response must be recorded as `UNKNOWN`, not as an observed security failure.
+- Any confirmed `FAIL` blocks the aggregate verdict.
+- Any missing, `UNKNOWN` or `STALE` required check prevents an aggregate `PASS`.
+
+Important limitation: V1 is a pure contract and test layer. It makes no RPC calls and is not yet wired into the live token discovery, Telegram, dashboard or Worker pipeline. The next step is to adapt actual Solana RPC observations into these evidence records, beginning with mint/freeze authority and Token-2022 extension coverage. No production verdict behavior has changed.
+
