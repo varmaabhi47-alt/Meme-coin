@@ -14,7 +14,7 @@
 
 import fs from 'node:fs/promises';
 import { scoreCandidate, calculatePaperBuy, calculatePaperSell, detectBasicMarketWarnings, calculateTopHolderConcentration, analyzeCreatorSignals, summarizeCrossTokenClusters, evaluateDiscoveryPrefilter, calculateJupiterQuoteExit, analyzeNarrativeFootprint, summarizePaperLearning, evaluateSolanaHardSecurityGates } from './meme-radar-v5-intelligence.mjs';
-import { buildMintSecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
+import { buildMintSecurityEvidence, buildLiquiditySecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 import { evaluatePositionRisk, calculatePositionSize, checkCircuitBreakers, parseTelegramCommand, makeStateLock } from './meme-radar-v5-risk-engine.mjs';
 import { RpcCreditGuard, SolanaEventListener, extractMintsFromTransaction, extractWalletTokenBuys, createSmartMoneyConfluence, computeEdgeProof } from './path2-runtime.mjs';
 import { PaperExecutionAdapter, SolanaLiveExecutionAdapter } from './execution-adapter.mjs';
@@ -670,17 +670,31 @@ async function monitorPositions({ discover = false } = {}) {
       let hardGate={pass:true,reasons:[]},bundleGate={pass:true,reason:'not-applicable'};
       if(pairObj.chainId==='solana'){
         hardGate=evaluateSolanaHardSecurityGates({mintAuthority:creatorData?.mintAuthority,freezeAuthority:creatorData?.freezeAuthority,holderDistribution:holderData,creatorSignals:creatorData,tokenProgramId:creatorData?.tokenProgramId,tokenExtensions:creatorData?.tokenExtensions});
+        const liquidityEvidence = buildLiquiditySecurityEvidence({
+          pair: pairObj,
+          source: 'DexScreener pair snapshot',
+          observedAt: new Date().toISOString()
+        });
+        creatorData.securityEvidence = [
+          ...(creatorData?.securityEvidence || []),
+          ...liquidityEvidence.evidence
+        ];
         const mintEvidenceVerdict = evaluateSecurityEvidence(
+
           creatorData?.securityEvidence || [],
           ['mint-authority', 'freeze-authority', 'token-2022-extensions']
         );
-        if (mintEvidenceVerdict.verdict !== 'PASS') {
+        const combinedSecurityVerdict = evaluateSecurityEvidence(
+          creatorData?.securityEvidence || [],
+          ['mint-authority', 'freeze-authority', 'token-2022-extensions', 'pool-liquidity-observation', 'lp-control']
+        );
+        if (combinedSecurityVerdict.verdict !== 'PASS') {
           hardGate.pass = false;
-          hardGate.reasons.push('mint evidence verdict: ' + mintEvidenceVerdict.verdict);
-          for (const item of mintEvidenceVerdict.unresolvedChecks || []) {
+          hardGate.reasons.push('combined security evidence verdict: ' + combinedSecurityVerdict.verdict);
+          for (const item of combinedSecurityVerdict.unresolvedChecks || []) {
             hardGate.reasons.push(item.check + ': ' + item.status + (item.reason ? ' — ' + item.reason : ''));
           }
-          for (const item of mintEvidenceVerdict.failures || []) {
+          for (const item of combinedSecurityVerdict.failures || []) {
             hardGate.reasons.push(item.check + ': FAIL' + (item.reason ? ' — ' + item.reason : ''));
           }
         }
