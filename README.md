@@ -80,7 +80,7 @@ The V6 security engine now recognizes both Raydium CPMM and CLMM pool layouts.
 
 A read-only GitHub Actions run on 2026-12-08 scanned the Raydium LP Lock program on Solana mainnet:
 
-- Scan slot: `479063753`
+- Scan slot: `479065040`
 - Matching 241-byte CLMM lock-state accounts: `26,411`
 - Records inspected in this bounded sample: `8`, from `8` different pools
 - Position NFT custody checks: `8/8 PASS`
