@@ -84,3 +84,21 @@ test('invalid statuses and missing check names are rejected', () => {
   assert.throws(() => createSecurityEvidence({ check: 'mint', status: 'MAYBE' }));
   assert.throws(() => createSecurityEvidence({ status: 'PASS' }));
 });
+
+test('aggregate revalidates raw records and rejects untraceable PASS/FAIL claims', () => {
+  const untraceablePass = evaluateSecurityEvidence([
+    { check: 'mint-authority', status: 'PASS', source: 'rpc', observedAt: new Date(NOW).toISOString() }
+  ], ['mint-authority'], { now: NOW });
+  assert.equal(untraceablePass.verdict, 'UNKNOWN');
+
+  const untraceableFail = createSecurityEvidence({
+    check: 'freeze-authority', status: 'FAIL', source: 'rpc',
+    observedAt: new Date(NOW).toISOString(), reason: 'claimed failure'
+  });
+  assert.equal(untraceableFail.status, 'UNKNOWN');
+
+  const malformed = evaluateSecurityEvidence([
+    { check: 'mint-authority', status: 'MAYBE' }
+  ], ['mint-authority'], { now: NOW });
+  assert.equal(malformed.verdict, 'UNKNOWN');
+});
