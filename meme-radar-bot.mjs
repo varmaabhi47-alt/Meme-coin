@@ -322,7 +322,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
   const cachedAudit = holderAuditCache.get(tokenAddress);
   if (cachedAudit && Date.now() - cachedAudit.ts < 900000) return cachedAudit.value;
   const endpoints = getSolanaRpcEndpoints();
-  const rpc = (method, params) => rpcGuard.rpc(endpoints, method, params, { credits: 1, cacheKey: 'solana:' + method + ':' + JSON.stringify(params) });
+  const rpc = (method, params, options = {}) => rpcGuard.rpc(endpoints, method, params, { credits: 1, cacheKey: options?.cache === false ? null : 'solana:' + method + ':' + JSON.stringify(params) });
   try {
     const [largest, supply, mintInfo] = await Promise.all([
       rpc('getTokenLargestAccounts', [tokenAddress, { commitment: 'confirmed' }], 1),
@@ -376,7 +376,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     creatorSignals.lpPoolAudit = { status: 'UNKNOWN', reason: 'Pool adapter has not verified this DEX/pool layout' };
     if (pairAddress) {
       try {
-        const poolAccount = await rpc('getAccountInfo', [pairAddress, { encoding: 'base64', commitment: 'confirmed' }]);
+        const poolAccount = await rpc('getAccountInfo', [pairAddress, { encoding: 'base64', commitment: 'confirmed' }], { cache: false });
         const poolAudit = buildRaydiumCpmmPoolEvidence({
           poolAccount: { ...poolAccount, pubkey: pairAddress },
           tokenMint: tokenAddress,
@@ -391,13 +391,13 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
             throw new Error('Verified Raydium CPMM pool does not contain the audited token mint');
           }
           const [lpSupply, lpLargest] = await Promise.all([
-            rpc('getTokenSupply', [lpMint, { commitment: 'confirmed' }]),
-            rpc('getTokenLargestAccounts', [lpMint, { commitment: 'confirmed' }])
+            rpc('getTokenSupply', [lpMint, { commitment: 'confirmed' }], { cache: false }),
+            rpc('getTokenLargestAccounts', [lpMint, { commitment: 'confirmed' }], { cache: false })
           ]);
           const lpAccounts = lpLargest?.value || [];
           if (!lpAccounts.length) throw new Error('LP largest-account query returned no token accounts');
           const lpOwnerResponse = lpAccounts.length
-            ? await rpc('getMultipleAccounts', [lpAccounts.map(x => x.address), { encoding: 'jsonParsed', commitment: 'confirmed' }])
+            ? await rpc('getMultipleAccounts', [lpAccounts.map(x => x.address), { encoding: 'jsonParsed', commitment: 'confirmed' }], { cache: false })
             : { value: [] };
           if (!Array.isArray(lpOwnerResponse?.value) || lpOwnerResponse.value.length !== lpAccounts.length) {
             throw new Error('LP largest-account owner lookup was incomplete');
