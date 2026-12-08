@@ -65,3 +65,32 @@ See [SECURITY-ENGINE-AUDIT.md](./SECURITY-ENGINE-AUDIT.md) for the repository au
 - Target infrastructure cost: ₹0/month using existing Cloudflare Free Tier and Helius Free Tier allowances.
 - Do not add a paid API, database, RPC provider or model dependency without explicit approval.
 - Preserve the existing Pages hostname and Worker/D1 bindings unless a migration is separately tested and approved.
+
+
+## Raydium security coverage
+
+The V6 security engine now recognizes both Raydium CPMM and CLMM pool layouts.
+
+- **CPMM:** validates the canonical pool account, LP mint, Burn & Earn lock-state records, Fee Key-derived PDAs and the shared LP escrow. Candidate escrow-accounting equations remain diagnostic; they do not produce an LP-control PASS.
+- **CLMM:** validates the 1544-byte PoolState, 241-byte Burn & Earn LockedClmmPositionState, Fee-Key-derived lock PDA, 281-byte personal-position account, position NFT mint/PDA, lock-authority token-account custody and Fee Key mint/current-holder evidence.
+- The bot checks up to eight CLMM lock records per pool run. If more records exist, or any required observation is incomplete, the corresponding evidence remains UNKNOWN. Custody and Fee Key PASS are separate from the overall LP-control verdict.
+- **LP-control remains UNKNOWN** until we have sufficient evidence for program-level withdrawal semantics and comprehensive pool-level coverage. A locked NFT custody snapshot is not a guarantee against all future or protocol-level failure modes.
+
+### CLMM mainnet fixture
+
+A read-only GitHub Actions run on 2026-12-08 scanned the Raydium LP Lock program on Solana mainnet:
+
+- Scan slot: `479063753`
+- Matching 241-byte CLMM lock-state accounts: `26,411`
+- Records inspected in this bounded sample: `8`, from `8` different pools
+- Position NFT custody checks: `8/8 PASS`
+- Fee Key one-of-one mint/current-holder checks: `8/8 PASS`
+- Overall security verdict: `UNKNOWN` by design
+
+The raw JSON artifact is retained in GitHub Actions for 14 days. It contains public on-chain account observations; it does not contain RPC credentials. The collector spaces RPC requests at roughly 3.3 requests/second and performs no signing or transaction submission.
+
+Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
+
+### Deployment status
+
+Cloudflare Pages automatically builds branch previews for pull requests. The security-first-v6 preview is not the production main deployment. Production release still requires merging PR #11 after all required checks pass. The existing State API Worker and D1 bindings are not changed by the Raydium adapter work.
