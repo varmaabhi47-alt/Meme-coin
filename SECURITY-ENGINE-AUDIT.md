@@ -210,22 +210,22 @@ References:
 - https://github.com/raydium-io/raydium-docs-v1/blob/main/sdk-api/anchor-idl.mdx
 
 
-## Implementation research — provisional Raydium CPMM lock-state decoder
+## Initial implementation research — Raydium CPMM lock-state decoder (superseded by official source below)
 
 ### What was verified
 - The official Raydium SDK V2 defines the mainnet LP Lock program ID, lock authority ID, the `locked_liquidity` PDA seed, CPMM lock instruction discriminator, and the instruction account order.
 - The SDK's CPMM lock builder shows the lock PDA is derived from the Fee Key NFT mint, not directly from the pool address. The lock instruction binds the pool state, LP mint, lock PDA, LP escrow vault, both pool token vaults, and Fee Key NFT mint/account.
 - A third-party conversion of Raydium's legacy on-chain IDL describes `LockedCpLiquidityState`: discriminator `[25,10,238,197,207,234,73,22]`, then four u64 counters, one u128 pool invariant, one u64 epoch, pool ID, Fee Key mint, original liquidity owner, LP mint, and 8 u64 padding values. The resulting account size is 256 bytes.
-- The same schema defines the CPMM lock state as a PDA under `["locked_liquidity", fee_nft_mint]`. The account schema and offsets are therefore provisional until validated against an actual live RPC account; the third-party conversion is not an official Raydium source repository.
+- At the time, the same third-party schema described the CPMM lock-state PDA under `["locked_liquidity", fee_nft_mint]`. This source attribution was superseded by the official Raydium `raydium-cpi` definition documented below.
 - The SDK's lock and collect-fee instruction discriminators and account order agree with the converted IDL for the CPMM paths inspected.
 
 ### Code added (development branch only)
 - Added `buildRaydiumCpLockEvidence` to parse candidate lock-state records returned by `getProgramAccounts`.
 - It checks the lock program owner, 256-byte candidate layout, account discriminator, pool ID, LP mint, and Fee-Key-derived PDA.
 - It decodes the locked/claimed/unclaimed LP counters, pool supply/invariant snapshot, epoch, Fee Key mint, and original lock owner.
-- The bot now makes a pool-filtered `getProgramAccounts` query (memcmp at the provisional pool-ID offset) and stores candidate lock records under `lpPoolAudit.lockStateScan`.
+- The bot initially used a pool-ID memcmp filter; the current implementation filters by LP mint at the official `locked_lp_mint` offset 160 so all lock records for that LP mint are included.
 - The full u128 field is decoded using both 64-bit limbs.
-- Added fixture tests for valid provisional records and wrong owner/discriminator/pool/LP mint/PDA cases.
+- Added fixture tests for valid lock-state records and wrong owner/discriminator/pool/LP mint/PDA cases.
 
 ### Deliberate safety boundary
 - The lock-state parser emits `UNKNOWN` for its raw observation. The second-stage verifier can independently validate escrow-account identity and Fee Key NFTs, but `lp-control` deliberately remains `UNKNOWN` until the accounting relationship between the lock counters and escrow balance is proven.
@@ -265,7 +265,7 @@ The prior audit treated the 256-byte CPMM lock-state schema as provisional becau
 
 This supersedes the earlier claim that the field layout was only sourced from a third-party IDL conversion. The current parser offsets and 256-byte size match Raydium's official interface definition.
 
-**Remaining validation boundary:** the source definition is now official, but we have not yet obtained a real mainnet `getProgramAccounts` result in this work session. The parser therefore still does not establish `lp-control` PASS. Before any positive lock verdict, validate a live account and reconcile all lock records for the LP mint against the shared lock-authority escrow ATA balance; then validate each Fee Key mint (owner/program, decimals, supply and current token-account holder). The Fee Key is transferable, so its current holder is not necessarily the original locker.
+**Remaining validation boundary:** the source definition is now official, but we have not yet obtained a real mainnet `getProgramAccounts` result in this work session. The parser therefore still does not establish `lp-control` PASS. The deployed program's accounting equation must be established from authoritative program behavior and a live account/transaction fixture before comparing escrow balance to the `locked_lp_amount`, `claimed_lp_amount` and `unclaimed_lp_amount` counters. Fee Key mint and current-holder checks are now implemented; the Fee Key is transferable, so its current holder is not necessarily the original locker.
 
 Official sources:
 - https://github.com/raydium-io/raydium-cpi/blob/master/programs/locking-cpi/src/states.rs
@@ -285,9 +285,9 @@ The development branch now contains `buildRaydiumCpLockControlEvidence` and bot 
 - The final account batch is required to have a context slot at least as recent as the lock scan and each Fee Key largest-account response. The lock states are re-decoded from that final batch before reconciliation.
 - The escrow ATA is derived from the canonical Raydium lock authority, classic SPL Token program and LP mint. The account must be owned by the SPL Token program and parse as an initialized token account with the expected authority and LP mint.
 - The escrow raw balance, `locked_lp_amount`, `claimed_lp_amount` and `unclaimed_lp_amount` are recorded side by side. The balance delta is diagnostic only; no reconciliation formula is promoted to a safety verdict.
-- Each Fee Key mint must be an SPL Token mint with zero decimals, raw supply `1`, and the canonical lock authority as mint authority. Its largest token account must still hold exactly one token, have the expected mint, and expose a current holder.
+- Each Fee Key mint must be an SPL Token mint with zero decimals, raw supply `1`, and either the canonical lock authority or no remaining mint authority. Its largest token account must still hold exactly one token, have the expected mint, and expose a current holder.
 - To protect the free RPC budget, automatic Fee Key verification is capped at 10 unique Fee Key mints per pool. More than 10 keeps the verdict UNKNOWN. `getProgramAccounts` remains metered at 10 Helius credits; each `getTokenLargestAccounts` call is charged through the RPC guard at its configured standard weight.
-- The new `lp-control` PASS is possible only when all account checks pass in the final snapshot, the escrow balance reconciles exactly, and every Fee Key is validated. Missing data, RPC errors, slot inconsistencies, or mismatches remain UNKNOWN.
-- Tests add positive reconciliation and negative cases for escrow mismatch, invalid Fee Key supply and an older final snapshot.
+- `lp-control` deliberately remains UNKNOWN even when escrow-account identity and Fee Key checks pass. The published state contains claimed and unclaimed LP-fee counters; the authoritative equation relating those counters to the shared escrow balance has not been verified against deployed program logic and a live account/transaction fixture. Missing data, RPC errors, slot inconsistencies, or more than 10 Fee Keys also remain UNKNOWN.
+- Tests verify escrow-account identity, Fee Key validation, balance-delta reporting, invalid Fee Key supply and rejection of an older final snapshot while preserving `lp-control` UNKNOWN.
 
 **Validation boundary:** these are code paths and synthetic tests, not a live-chain verification report. This work session has not independently queried a real Raydium Burn & Earn pool and lock account. The PR must pass CI, and a real mainnet fixture must be checked before enabling any production reliance on the new verdict.
