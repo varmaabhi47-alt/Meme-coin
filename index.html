@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MEME.RADAR V6 // SMART-MONEY RADAR — Zero-Simulation Live Terminal</title>
+  <title>MEME.RADAR V6 // SOLANA SECURITY INTELLIGENCE</title>
 
   <!-- Fonts: Inter for UI, JetBrains Mono for tabular financial precision -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -77,6 +77,10 @@
     }
     .row-flash-up { animation: flashUp 1.3s ease-out; }
     .row-flash-down { animation: flashDown 1.3s ease-out; }
+    /* Legacy V5 and paper-trading surfaces are retained in source only. */
+    #tab-btn-radar, #tab-btn-autotrader, #tab-btn-ledger, #tab-btn-bot, #tab-btn-research,
+    #view-radar, #view-autotrader, #view-ledger, #view-bot, #view-research,
+    #global-error-banner { display: none !important; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col bg-term-bg text-slate-200 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
@@ -100,14 +104,14 @@
               <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white">
                 MEME<span class="text-emerald-400">.RADAR</span>
                 <span class="text-slate-500 font-mono font-normal">V6</span>
-                <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-[10px] font-bold">AUTO-TRADER</span>
+                <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 font-mono text-[10px] font-bold">SECURITY INTELLIGENCE</span>
               </h1>
               <span id="hud-health-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
                 <span id="hud-health-dot" class="w-1.5 h-1.5 rounded-full bg-slate-400 animate-pulse"></span>
                 <span id="hud-health-text">BOOTING</span>
               </span>
             </div>
-            <p class="text-[11px] text-slate-400 hidden sm:block">V6 Wallet Intelligence • Fresh Smart-Money Signals • Strict Security &amp; Liquidity Gates • Paper Trading Only</p>
+            <p class="text-[11px] text-slate-400 hidden sm:block">Solana token controls • Wallet intelligence • On-chain threat monitoring • Read-only, no trading</p>
           </div>
         </div>
 
@@ -200,7 +204,7 @@
         <span>Research & History</span>
         <span id="badge-research-count" class="px-1.5 py-0.5 rounded-md bg-term-card border border-term-border text-[10px] font-mono text-cyan-300">0</span>
       </button>
-            <button onclick="switchTab('v6')" id="tab-btn-v6" class="px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition flex items-center gap-1.5">
+            <button onclick="switchTab('v6')" id="tab-btn-v6" class="px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-emerald-400 text-emerald-400 font-semibold hover:text-slate-200 whitespace-nowrap transition flex items-center gap-1.5">
         <span>V6 Smart Money</span><span id="badge-v6-signal" class="px-1.5 py-0.5 rounded-md bg-term-card border border-term-border text-[10px] font-mono text-emerald-300">LIVE</span>
       </button>
 <button onclick="switchTab('telemetry')" id="tab-btn-telemetry" class="px-3.5 py-2.5 text-xs sm:text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 whitespace-nowrap transition flex items-center gap-1.5">
@@ -732,7 +736,7 @@ node meme-radar-autobot-24-7.mjs
     <!-- ====================================================================== -->
     <!-- TAB 5: API TELEMETRY CONSOLE                                           -->
     <!-- ====================================================================== -->
-    <section id="view-v6" class="hidden space-y-3.5">
+    <section id="view-v6" class="space-y-3.5">
       <div class="p-4 rounded-2xl bg-term-panel border border-term-border flex flex-wrap items-center justify-between gap-3">
         <div><div class="flex items-center gap-2"><h2 class="text-sm font-bold text-white font-mono">V6 SMART-MONEY & WALLET INTELLIGENCE</h2><span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">LIVE D1</span></div>
         <p class="text-xs text-slate-400 mt-1">Live view of real Helius wallet events, curator state and token-gate evidence. Candidate wallets must pass real-data vetting; no synthetic wallet activity.</p></div>
@@ -746,7 +750,7 @@ node meme-radar-autobot-24-7.mjs
       </div>
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-3.5">
         <div class="xl:col-span-2 p-4 rounded-2xl bg-term-panel border border-term-border">
-          <h3 class="text-xs font-bold text-white font-mono">MINT CONFLUENCE CHECK</h3><p class="mt-1 text-xs text-slate-400">Inspect real tracked-wallet buys and the latest V6 hard-gate evidence. Entry signals must be fresh (≤ 3 minutes); every security, liquidity and execution gate still applies.</p>
+          <h3 class="text-xs font-bold text-white font-mono">LIVE MINT SECURITY &amp; WALLET CONFLUENCE</h3><p class="mt-1 text-xs text-slate-400">Checks finalized Solana mint-control evidence and independently reports D1 wallet confluence. Passing mint controls never implies overall token safety.</p>
           <form class="mt-3 flex flex-col sm:flex-row gap-2" onsubmit="lookupV6Mint(event)">
             <input id="v6-mint-input" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Solana mint address" class="min-w-0 flex-1 px-3 py-2.5 rounded-lg bg-term-bg border border-term-border text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60" />
             <button type="submit" class="px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-mono font-bold">Check mint</button>
@@ -754,7 +758,7 @@ node meme-radar-autobot-24-7.mjs
           <div id="v6-mint-result" class="mt-3 p-3 rounded-xl bg-term-bg border border-term-border text-xs font-mono text-slate-400 whitespace-pre-wrap">No mint checked yet.</div>
         </div>
         <div class="p-4 rounded-2xl bg-term-panel border border-term-border"><h3 class="text-xs font-bold text-white font-mono">V6 SIGNAL RULE</h3>
-          <ul class="mt-3 space-y-2 text-xs text-slate-400"><li>• One qualifying tracked-wallet buy can trigger a signal</li><li>• Signal must be ≤ 3 minutes old</li><li>• Wallet must be ACTIVE and event source verified</li><li>• Token security, liquidity and market gates remain mandatory</li><li>• Paper trading only; live swaps remain disabled</li></ul>
+          <ul class="mt-3 space-y-2 text-xs text-slate-400"><li>• At least two independent wallet groups are required</li><li>• Buys must appear in at least two distinct slots</li><li>• A fresh passing token gate is mandatory</li><li>• Mint controls are checked separately from overall token security</li><li>• No wallet signing, transaction submission or trading</li></ul>
           <div class="mt-3 pt-3 border-t border-term-border text-[11px] text-slate-500 font-mono">Wallet addresses and sync secrets are not exposed by this public endpoint.</div>
         </div>
       </div>
@@ -818,9 +822,9 @@ node meme-radar-autobot-24-7.mjs
   <footer class="mt-auto border-t border-term-border bg-term-panel/40">
     <div class="max-w-[1640px] mx-auto px-3 sm:px-5 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
       <div>
-        <strong class="text-slate-300">Zero-Simulation Guarantee:</strong> Every price, liquidity pool, sell count, and security audit comes live from DexScreener, RugCheck &amp; GoPlus. Paper trades include realistic AMM impact + 0.30% DEX fee.
+        <strong class="text-slate-300">MEME.RADAR V6:</strong> Read-only Solana token-security and wallet-intelligence research. Evidence that is missing, stale or incomplete remains UNKNOWN. No simulated market data and no transaction execution.
       </div>
-      <div class="font-mono text-slate-500 shrink-0">MEME.RADAR V6 // SMART-MONEY PAPER TRADER</div>
+      <div class="font-mono text-slate-500 shrink-0">MEME.RADAR V6 // SECURITY INTELLIGENCE</div>
     </div>
   </footer>
 
@@ -975,7 +979,7 @@ node meme-radar-autobot-24-7.mjs
     const savedPort = null; // Portfolio is authoritative in Cloudflare D1; browser storage is never a portfolio source.
 
     const state = {
-      activeTab: 'radar',
+      activeTab: 'v6',
       feed: 'latest-boosts',
       chain: 'all',
       searchQuery: '',
@@ -999,7 +1003,7 @@ node meme-radar-autobot-24-7.mjs
 
       // Polling & Health
       sessionStartMs: Date.now(),
-      pollIntervalSec: 30,
+      pollIntervalSec: 0,
       countdownSec: 30,
       isFetching: false,
       consecutiveFailures: 0,
@@ -3056,22 +3060,48 @@ main();
       const resultEl = document.getElementById('v6-mint-result');
       const mint = input.value.trim();
       if (!mint) { resultEl.textContent = 'Enter a mint address first.'; return; }
-      resultEl.textContent = 'Checking actual D1 buy records and gate evidence…';
+      resultEl.textContent = 'Querying live D1 confluence and finalized Solana mint controls…';
       try {
-        const response = await fetch(V6_DASHBOARD_API + '/dashboard?mint=' + encodeURIComponent(mint), { cache: 'no-store' });
-        const data = await response.json();
-        if (!response.ok || !data.ok) throw new Error(data.detail || data.error || ('HTTP ' + response.status));
-        const c = data.mintConfluence;
-        if (!c) throw new Error('No confluence result returned');
-        resultEl.textContent = [
-          'MINT: ' + c.mint,
-          'STATUS: ' + (c.signal || 'NO QUALIFIED CONFLUENCE'),
-          'Independent groups: ' + c.independentGroups + ' / ' + c.required,
-          'Distinct slots: ' + c.distinctSlots,
-          'Fresh passing gate: ' + (c.gateFresh ? 'YES' : 'NO'),
-          'Latest qualifying buy: ' + (c.latest ? new Date(c.latest).toLocaleString() : 'none'),
-          'Current blockers: ' + (c.reasons.length ? c.reasons.join(', ') : 'none')
-        ].join('\n');
+        const [confluenceResponse, securityResponse] = await Promise.all([
+          fetch(V6_DASHBOARD_API + '/dashboard?mint=' + encodeURIComponent(mint), { cache: 'no-store' }),
+          fetch(V6_DASHBOARD_API + '/token-security?mint=' + encodeURIComponent(mint), { cache: 'no-store' })
+        ]);
+        const [confluence, security] = await Promise.all([
+          confluenceResponse.json().catch(() => ({})),
+          securityResponse.json().catch(() => ({}))
+        ]);
+        const lines = ['MINT: ' + mint];
+        if (confluenceResponse.ok && confluence.ok && confluence.mintConfluence) {
+          const c = confluence.mintConfluence;
+          lines.push(
+            'WALLET CONFLUENCE: ' + (c.signal || 'NO QUALIFIED CONFLUENCE'),
+            'Independent groups: ' + c.independentGroups + ' / ' + c.required,
+            'Distinct slots: ' + c.distinctSlots,
+            'Fresh passing gate: ' + (c.gateFresh ? 'YES' : 'NO'),
+            'Latest qualifying buy: ' + (c.latest ? new Date(c.latest).toLocaleString() : 'none'),
+            'Confluence blockers: ' + (c.reasons?.length ? c.reasons.join(', ') : 'none')
+          );
+        } else {
+          lines.push('WALLET CONFLUENCE: UNKNOWN / UNAVAILABLE (HTTP ' + confluenceResponse.status + ')');
+          if (confluence.error || confluence.detail) lines.push('Confluence error: ' + (confluence.error || confluence.detail));
+        }
+        if (securityResponse.ok && security.ok) {
+          lines.push(
+            'MINT CONTROLS: ' + (security.mintControlsVerdict || 'UNKNOWN'),
+            'OVERALL TOKEN SECURITY: ' + (security.securityVerdict || 'UNKNOWN'),
+            'RPC SLOT: ' + (security.slot ?? 'unknown'),
+            'OBSERVED AT: ' + (security.observedAt || 'unknown')
+          );
+          for (const check of (Array.isArray(security.checks) ? security.checks : [])) {
+            lines.push(String(check.check || 'check') + ': ' + String(check.status || 'UNKNOWN') + (check.reason ? ' — ' + check.reason : ''));
+          }
+          if (security.reason) lines.push('LIMITATION: ' + security.reason);
+          if (security.cache) lines.push('RPC CACHE: ' + security.cache);
+        } else {
+          lines.push('MINT CONTROLS: UNKNOWN / UNAVAILABLE (HTTP ' + securityResponse.status + ')');
+          if (security.error || security.message) lines.push('Security error: ' + (security.error || security.message));
+        }
+        resultEl.textContent = lines.join('\\n');
         await loadV6Dashboard();
       } catch (error) {
         resultEl.textContent = 'LIVE LOOKUP FAILED: ' + String(error.message || error);
@@ -3365,22 +3395,15 @@ main();
       renderAutoTraderView();
     });
     window.addEventListener('online', () => {
-      addTelemetry('OK', 'SYSTEM', 0, 0, 'window.online', 'Network restored — resuming live poll.');
-      pollAndExecuteCycle();
+      addTelemetry('OK', 'SYSTEM', 0, 0, 'window.online', 'Network restored — refreshing V6 live data.');
+      loadV6Dashboard();
     });
 
-    window.addEventListener('DOMContentLoaded', async () => {
-      await syncPortfolioFromCloudflare();
-      loadConfigToInputs();
-      renderAutoTraderView();
-      renderLedger();
-      renderBotGenerator();
+    window.addEventListener('DOMContentLoaded', () => {
+      // V6 is the active product surface. Legacy V5/paper-trading routines are
+      // retained in source for historical reference but are not started here.
       renderTelemetryTable();
-      loadV5ApiHealth();
-      pollAndExecuteCycle();
-      setInterval(syncPortfolioFromCloudflare, 60000);
-      await loadV5Research(false);
-      setInterval(() => loadV5Research(false), 300000);
+      loadV6Dashboard();
     });
   </script>
 </body>
