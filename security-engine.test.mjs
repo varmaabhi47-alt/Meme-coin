@@ -525,3 +525,112 @@ test('real Raydium CPMM mainnet fixture: CollectCpFees deltas reconcile with esc
   assert.equal(fixture.feeKeyMintSnapshot.currentHolderVerified, false);
   assert.ok(fixture.limitations.some(item => item.includes('unclaimed')));
 });
+
+
+test('Raydium CPMM shared escrow reconciliation aggregates every lock state before comparison', async () => {
+  const {
+    buildRaydiumCpLockEvidence,
+    buildRaydiumCpLockControlEvidence,
+    RAYDIUM_LP_LOCK_PROGRAM_ID,
+    RAYDIUM_LP_LOCK_AUTHORITY_ID
+  } = await import('./security-engine.mjs');
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  const key = fill => {
+    const bytes = Buffer.alloc(32, fill);
+    let value = 0n;
+    for (const byte of bytes) value = (value << 8n) + BigInt(byte);
+    let encoded = '';
+    while (value > 0n) { const remainder = Number(value % 58n); encoded = alphabet[remainder] + encoded; value /= 58n; }
+    return encoded;
+  };
+  const poolAddress = key(20);
+  const lpMint = key(21);
+  const lockSpecs = [
+    { feeNftMint: key(22), lockedOwner: key(23), lockAddress: key(24), feeTokenAccount: key(25), holder: key(26), locked: 300n, claimed: 4n, unclaimed: 2n },
+    { feeNftMint: key(27), lockedOwner: key(28), lockAddress: key(29), feeTokenAccount: key(30), holder: key(31), locked: 700n, claimed: 5n, unclaimed: 3n }
+  ];
+  const pdaByMint = new Map(lockSpecs.map(row => [row.feeNftMint, row.lockAddress]));
+  const lockRows = lockSpecs.map(spec => {
+    const state = Buffer.alloc(256);
+    createHash('sha256').update('account:LockedCpLiquidityState').digest().subarray(0, 8).copy(state, 0);
+    state.writeBigUInt64LE(spec.locked, 8);
+    state.writeBigUInt64LE(spec.claimed, 16);
+    state.writeBigUInt64LE(spec.unclaimed, 24);
+    state.writeBigUInt64LE(10000n, 32);
+    state.writeBigUInt64LE(1n, 56);
+    Buffer.from(poolAddress ? Buffer.from(keyBytes(poolAddress), 'hex') : []).copy(state, 64);
+    Buffer.from(keyBytes(spec.feeNftMint), 'hex').copy(state, 96);
+    Buffer.from(keyBytes(spec.lockedOwner), 'hex').copy(state, 128);
+    Buffer.from(keyBytes(lpMint), 'hex').copy(state, 160);
+    return {
+      pubkey: spec.lockAddress,
+      account: { owner: RAYDIUM_LP_LOCK_PROGRAM_ID, data: [state.toString('base64'), 'base64'] }
+    };
+  });
+  const lockAudit = buildRaydiumCpLockEvidence({
+    programAccounts: { context: { slot: 12345 }, value: lockRows },
+    poolAddress, lpMint,
+    deriveLockPda: mint => pdaByMint.get(mint) || '',
+    observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(lockAudit.supported, true);
+  assert.equal(lockAudit.locks.length, 2);
+
+  const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+  const escrowAddress = key(32);
+  const escrowRaw = '1005';
+  const escrowAccount = {
+    owner: tokenProgram,
+    data: { parsed: { type: 'account', info: {
+      owner: RAYDIUM_LP_LOCK_AUTHORITY_ID, mint: lpMint, state: 'initialized',
+      tokenAmount: { amount: escrowRaw, decimals: 9 }
+    } } }
+  };
+  const mintAccounts = lockSpecs.map(() => ({
+    owner: tokenProgram,
+    data: { parsed: { type: 'mint', info: { mintAuthority: null, supply: '1', decimals: 0 } } }
+  }));
+  const feeTokenAccounts = lockSpecs.map(spec => ({
+    owner: tokenProgram,
+    data: { parsed: { type: 'account', info: {
+      owner: spec.holder, mint: spec.feeNftMint, state: 'initialized',
+      tokenAmount: { amount: '1', decimals: 0 }
+    } } }
+  }));
+  const accountAddresses = [
+    escrowAddress, ...lockSpecs.map(x => x.lockAddress), ...lockSpecs.map(x => x.feeNftMint),
+    ...lockSpecs.map(x => x.feeTokenAccount)
+  ];
+  const accountBatch = {
+    context: { slot: 12346 },
+    value: [escrowAccount, ...lockRows.map(row => row.account), ...mintAccounts, ...feeTokenAccounts]
+  };
+  const feeKeyLargestAccounts = Object.fromEntries(lockSpecs.map(spec => [spec.feeNftMint, {
+    context: { slot: 12346 }, value: [{ address: spec.feeTokenAccount, amount: '1', decimals: 0 }]
+  }]));
+  const result = buildRaydiumCpLockControlEvidence({
+    lockAudit, accountBatch, accountAddresses, escrowAddress, feeKeyLargestAccounts,
+    observedAt: new Date(NOW).toISOString(), now: NOW
+  });
+  assert.equal(result.totalLockedLpAmountRaw, '1000');
+  assert.equal(result.reconciliation.claimedLpAmountRaw, '9');
+  assert.equal(result.reconciliation.unclaimedLpAmountRaw, '5');
+  assert.equal(result.reconciliation.escrowBalanceRaw, '1005');
+  assert.equal(result.reconciliation.deltaVsLockedOnlyRaw, '5');
+  assert.equal(result.reconciliation.deltaVsLockedPlusUnclaimedRaw, '0');
+  assert.equal(result.locks.length, 2);
+  assert.equal(result.feeKeys.every(item => item.verified), true);
+  assert.equal(result.evidence.find(item => item.check === 'lp-control').status, 'UNKNOWN');
+});
+
+// Convert a valid 32-byte base58 public key back to its bytes for synthetic account fixtures.
+function keyBytes(value) {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let number = 0n;
+  for (const char of value) number = number * 58n + BigInt(alphabet.indexOf(char));
+  const bytes = [];
+  while (number > 0n) { bytes.unshift(Number(number & 255n)); number >>= 8n; }
+  let leadingZeroes = 0;
+  while (leadingZeroes < value.length && value[leadingZeroes] === '1') leadingZeroes++;
+  return Buffer.from([...new Array(leadingZeroes).fill(0), ...bytes]);
+});
