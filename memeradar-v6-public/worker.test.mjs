@@ -143,3 +143,26 @@ test("successful mint-security observations are cached briefly per client, RPC a
   assert.equal(secondBody.cache, "HIT");
   assert.equal(calls, 1);
 });
+
+test("launch webhook requires its own authorization secret", async () => {
+  const response=await worker.fetch(new Request("https://api.example.test/webhook/launch",{method:"POST",body:"[]"}),{});
+  assert.equal(response.status,401);
+  assert.equal((await response.json()).error,"unauthorized_launch_webhook");
+});
+
+test("launch webhook stores deduplicated token-mint events with transaction provenance", async () => {
+  const writes=[];
+  const DB={prepare(sql){return {bind(...args){return {run:async()=>{writes.push({sql,args});return {meta:{changes:1}};}};}};}};
+  const mint="B".repeat(32);
+  const event={type:"TOKEN_MINT",signature:"signature-fixture",slot:123,timestamp:1796750000,source:"PUMP_FUN",tokenTransfers:[{mint}]};
+  const request=new Request("https://api.example.test/webhook/launch",{
+    method:"POST",headers:{Authorization:"test-launch-secret","Content-Type":"application/json"},body:JSON.stringify([event])
+  });
+  const response=await worker.fetch(request,{HELIUS_LAUNCH_WEBHOOK_SECRET:"test-launch-secret",DB});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.accepted,1);
+  assert.equal(writes.length,2);
+  assert.ok(writes.some(x=>x.sql.includes("coin_launch_events")));
+  assert.ok(writes.some(x=>x.sql.includes("coin_discovery_events")));
+});
