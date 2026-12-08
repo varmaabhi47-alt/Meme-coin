@@ -21,7 +21,8 @@ import {
 } from '../security-engine.mjs';
 
 const RPC_URL = process.env.SOLANA_RPC_URL || 'https://api.mainnet-beta.solana.com';
-const RPC_SOURCE = process.env.SOLANA_RPC_URL ? 'configured SOLANA_RPC_URL' : 'official public Solana mainnet RPC';
+const RPC_SOURCE = !process.env.SOLANA_RPC_URL ? 'official public Solana mainnet RPC' :
+  new URL(RPC_URL).hostname === 'solana-rpc.publicnode.com' ? 'PublicNode public Solana mainnet RPC' : 'configured SOLANA_RPC_URL';
 const RAYDIUM_POOL_API = 'https://api-v3.raydium.io/pools/info/list';
 const TOKEN_PROGRAM_ID = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 const ASSOCIATED_TOKEN_PROGRAM_ID = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
@@ -287,30 +288,45 @@ async function inspectCandidate(candidate, suppliedLockScan = null) {
   ], ASSOCIATED_TOKEN_PROGRAM_ID);
 
   const feeKeyMints = [...new Set(lockAudit.locks.map(lock => lock.feeNftMint))];
-  // First capture the complete lock-state set, escrow ATA and Fee Key mint
-  // accounts. Fee Key holder enumeration is intentionally a separate optional
-  // pass: public RPCs can throttle getTokenLargestAccounts after a large scan.
+  const feeKeyResponses = {};
+  const feeKeyLookupErrors = {};
+  // Pause after the global account scan, then resolve the Fee Key holder set
+  // through a separate bounded lookup. Failures remain visible and do not
+  // prevent the lock-state/escrow snapshot from being recorded.
+  await sleep(5000);
+  for (const mint of feeKeyMints) {
+    try {
+      feeKeyResponses[mint] = await rpc('getTokenLargestAccounts', [mint, { commitment: 'confirmed' }]);
+    } catch (error) {
+      feeKeyLookupErrors[mint] = String(error?.message || error);
+    }
+  }
+  const candidateFeeKeyAccounts = Object.values(feeKeyResponses)
+    .flatMap(response => response?.value?.[0]?.address ? [response.value[0].address] : []);
   const accountAddresses = [...new Set([
     escrowAddress.toBase58(),
     ...lockAudit.locks.map(lock => lock.address),
-    ...feeKeyMints
+    ...feeKeyMints,
+    ...candidateFeeKeyAccounts
   ])];
   const lockScanSlot = Number(lockScan?.context?.slot);
-  if (!Number.isSafeInteger(lockScanSlot) || lockScanSlot <= 0) {
-    throw new Error('Lock scan has no valid RPC context slot');
+  const feeKeySlots = Object.values(feeKeyResponses).map(response => Number(response?.context?.slot));
+  const sourceSlots = [lockScanSlot, ...feeKeySlots];
+  if (sourceSlots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)) {
+    throw new Error('Lock scan or Fee Key response has no valid RPC context slot');
   }
-  await sleep(5000);
+  const minContextSlot = Math.max(...sourceSlots);
   const accountBatch = await rpc('getMultipleAccounts', [accountAddresses, {
     encoding: 'jsonParsed',
     commitment: 'confirmed',
-    minContextSlot: lockScanSlot
+    minContextSlot
   }]);
   const controlAudit = buildRaydiumCpLockControlEvidence({
     lockAudit,
     accountBatch,
     accountAddresses,
     escrowAddress: escrowAddress.toBase58(),
-    feeKeyLargestAccounts: {},
+    feeKeyLargestAccounts: feeKeyResponses,
     source: RPC_SOURCE + ' + Raydium published account constraints',
     observedAt: new Date().toISOString()
   });
@@ -343,8 +359,9 @@ async function inspectCandidate(candidate, suppliedLockScan = null) {
     },
     poolAudit,
     lockAudit,
-    feeKeyLargestAccounts: {},
-    feeKeyLookupStatus: 'deferred in this pass to preserve public RPC headroom; Fee Key mint accounts are included in the final snapshot',
+    feeKeyLargestAccounts: feeKeyResponses,
+    feeKeyLookupErrors,
+    feeKeyLookupStatus: Object.keys(feeKeyLookupErrors).length ? 'partial-or-throttled' : 'complete',
     transactionLookupError,
     finalAccountBatch: {
       slot: accountBatch.context?.slot ?? null,
@@ -380,12 +397,24 @@ function groupGlobalLockScan(scan) {
           tvl: null,
           type: 'CPMM lock-state discovery'
         },
-        rows: []
+        rows: [],
+        nonzeroUnclaimedCount: 0,
+        totalUnclaimedRaw: 0n
       });
     }
-    groups.get(key).rows.push(row);
+    const group = groups.get(key);
+    group.rows.push(row);
+    const unclaimed = data.readBigUInt64LE(24);
+    if (unclaimed > 0n) group.nonzeroUnclaimedCount++;
+    group.totalUnclaimedRaw += unclaimed;
   }
-  return [...groups.values()].sort((a, b) => a.rows.length - b.rows.length);
+  return [...groups.values()].sort((a, b) => {
+    const aOverCap = a.rows.length > MAX_FEE_KEYS ? 1 : 0;
+    const bOverCap = b.rows.length > MAX_FEE_KEYS ? 1 : 0;
+    return aOverCap - bOverCap ||
+      b.nonzeroUnclaimedCount - a.nonzeroUnclaimedCount ||
+      a.rows.length - b.rows.length;
+  });
 }
 
 function encodeBase58(bytes) {
@@ -433,6 +462,8 @@ try {
     };
     for (const group of groups.slice(0, MAX_POOL_CANDIDATES)) {
       try {
+        group.candidate.nonzeroUnclaimedRecords = group.nonzeroUnclaimedCount;
+        group.candidate.totalUnclaimedLpAmountRaw = group.totalUnclaimedRaw.toString();
         const result = await inspectCandidate(group.candidate, {
           context: globalScan.context,
           value: group.rows
@@ -505,6 +536,8 @@ console.log(JSON.stringify({
     settleEvents: item.transactions?.reduce((sum, tx) => sum + (tx.settleEvents?.length || 0), 0) ?? 0,
     error: item.error || null,
     lockErrors: item.lockAudit?.errors || [],
+    reconciliation: item.controlAudit?.reconciliation || null,
+    feeKeyLookupErrors: item.feeKeyLookupErrors || {},
     lockScanSlot: item.lockAudit?.slot ?? null
   })),
   outputPath
