@@ -739,7 +739,7 @@ node meme-radar-autobot-24-7.mjs
     <!-- ====================================================================== -->
     <section id="view-v6"><div class="mi-wrap pt-8 pb-12 space-y-7">
 <div class="grid lg:grid-cols-12 gap-6 items-end"><div class="lg:col-span-7 space-y-4"><div class="mi-kicker">Independent on-chain verification</div><h1 class="mi-hero-title text-5xl font-extrabold tracking-tight text-white leading-tight">Know what a coin<br><span style="color:#65e4c5">is hiding.</span></h1><p class="mi-muted text-sm leading-6 max-w-2xl">Inspect token controls, liquidity protection, holder risk, creator behaviour and trading integrity. Every result is tied to evidence. Missing data stays UNKNOWN.</p></div><div class="lg:col-span-5 mi-panel p-5"><div class="mi-kicker">Platform connection</div><div id="new-api-state" class="text-lg text-amber-300 font-bold mt-2">CHECKING</div><p id="new-api-detail" class="text-xs mi-muted mt-2 leading-5">Connecting to read-only intelligence services. Platform connectivity is not a token safety verdict.</p></div></div>
-<div id="coin-check" class="mi-panel p-5 sm:p-7 space-y-4"><div class="flex flex-wrap justify-between gap-3"><div><div class="mi-kicker">Start an investigation</div><h2 class="text-xl font-bold text-white mt-1">Verify a Solana token</h2><p class="text-xs mi-muted mt-1">Paste the mint address. No wallet connection required.</p></div><span class="mi-chip">SOLANA MAINNET</span></div><form onsubmit="lookupV6Mint(event)" class="grid sm:grid-cols-[1fr_auto] gap-2"><input id="v6-mint-input" class="mi-input" autocomplete="off" spellcheck="false" placeholder="Paste token mint address…"><button class="mi-button" type="submit">Run verification →</button></form><div class="flex flex-wrap gap-2"><span class="mi-chip">Mint & freeze authority</span><span class="mi-chip">Token extensions</span><span class="mi-chip">LP control</span><span class="mi-chip">Holder concentration</span><span class="mi-chip">Sellability</span><span class="mi-chip">Creator history</span></div></div>
+<div id="coin-check" class="mi-panel p-5 sm:p-7 space-y-4"><div class="flex flex-wrap justify-between gap-3"><div><div class="mi-kicker">Start an investigation</div><h2 class="text-xl font-bold text-white mt-1">Verify a Solana token</h2><p class="text-xs mi-muted mt-1">Paste the mint address. No wallet connection required.</p></div><span class="mi-chip">SOLANA MAINNET</span></div><form onsubmit="lookupV6Mint(event)" class="grid sm:grid-cols-[1fr_auto] gap-2"><input id="v6-mint-input" class="mi-input" autocomplete="off" spellcheck="false" placeholder="Paste token mint address…"><button class="mi-button" type="submit">Run verification →</button></form><div class="flex flex-wrap gap-2"><button type="button" class="mi-nav border border-slate-700" onclick="loadV6Discovery()">Discover latest Solana coins</button></div><div id="v6-discovery-results" class="mi-report-card text-xs mi-muted">Discovery has not been queried yet.</div><div class="flex flex-wrap gap-2"><span class="mi-chip">Mint & freeze authority</span><span class="mi-chip">Token extensions</span><span class="mi-chip">LP control</span><span class="mi-chip">Holder concentration</span><span class="mi-chip">Sellability</span><span class="mi-chip">Creator history</span></div></div>
 <div class="mi-panel p-5 sm:p-7 space-y-4"><div class="flex flex-wrap justify-between gap-2"><div><div class="mi-kicker">Investigation report</div><h2 class="text-lg font-bold text-white mt-1">Evidence report</h2></div><span class="mi-chip">VERDICT: UNKNOWN UNTIL PROVEN</span></div><p class="text-sm mi-muted leading-6">Submit a mint address to inspect currently available evidence. The live endpoint presently covers finalized mint-account controls only. LP control, holder distribution, sellability and creator history are not yet covered by the full verification API.</p><div id="v6-report-content" class="space-y-3"><div class="mi-report-card text-xs mi-muted">No token inspected yet. Results will appear here.</div></div></div>
 <div id="security-method" class="space-y-3"><div><div class="mi-kicker">What we investigate</div><h2 class="text-2xl font-bold text-white mt-1">Security, not hype.</h2></div><div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
 <article class="mi-panel p-5"><h3 class="text-sm font-bold text-white">01 · Token control</h3><p class="text-xs mi-muted mt-2 leading-5">Mint authority, freeze authority and Token-2022 extensions, anchored to finalized Solana RPC observations.</p><span class="mi-chip mt-4">PARTIAL LIVE COVERAGE</span></article>
@@ -3066,89 +3066,78 @@ main();
         document.getElementById('new-wallet-detail').textContent='Wallet intelligence unavailable. No values have been inferred or substituted.';
       }
     }
+    async function loadV6Discovery() {
+      const el=document.getElementById('v6-discovery-results');
+      if(!el)return;
+      el.textContent='Loading latest Solana token profiles from DexScreener…';
+      try{
+        const response=await fetch('/api/v6/discover',{cache:'no-store'});
+        const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
+        el.replaceChildren();
+        const heading=document.createElement('p');heading.className='text-xs mi-muted mb-2';
+        heading.textContent='DexScreener latest token profiles · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
+        data.tokens.forEach(token=>{
+          const row=document.createElement('div');row.className='mi-check';
+          const left=document.createElement('div');left.className='min-w-0';
+          const name=document.createElement('div');name.className='text-xs font-semibold text-white break-all';name.textContent=token.mint;
+          const sub=document.createElement('div');sub.className='text-[10px] mi-muted';sub.textContent='DexScreener profile · click to investigate';
+          left.append(name,sub);
+          const button=document.createElement('button');button.className='mi-nav border border-slate-700';button.textContent='Verify';
+          button.addEventListener('click',()=>{document.getElementById('v6-mint-input').value=token.mint;lookupV6Mint();});
+          row.append(left,button);el.append(row);
+        });
+        if(!data.tokens.length)el.textContent='No latest Solana token profiles were returned by DexScreener.';
+      }catch(error){el.textContent='DISCOVERY UNAVAILABLE: '+String(error.message||error)+' · No candidates were invented.';}
+    }
+
     async function lookupV6Mint(event) {
-      if (event) event.preventDefault();
-      const input = document.getElementById('v6-mint-input');
-      const resultEl = document.getElementById('v6-mint-result');
-      const mint = input.value.trim();
-      if (!mint) { resultEl.textContent = 'Enter a mint address first.'; return; }
-      resultEl.textContent = 'Querying live D1 confluence and finalized Solana mint controls…';
-      try {
-        // Coin verification is the primary request. Wallet/D1 confluence is optional enrichment
-        // and must never block a mint-control inspection if the wallet service is unavailable.
-        const securityResponse = await fetch(V6_DASHBOARD_API + '/token-security?mint=' + encodeURIComponent(mint), { cache: 'no-store' });
-        const security = await securityResponse.json().catch(() => ({}));
-        let confluenceResponse = { ok: false, status: 0 };
-        let confluence = {};
-        try {
-          confluenceResponse = await fetch(V6_DASHBOARD_API + '/dashboard?mint=' + encodeURIComponent(mint), { cache: 'no-store' });
-          confluence = await confluenceResponse.json().catch(() => ({}));
-        } catch (walletError) {
-          confluence = { error: String(walletError.message || walletError) };
-        }
-        const lines = ['MINT: ' + mint];
-        if (confluenceResponse.ok && confluence.ok && confluence.mintConfluence) {
-          const c = confluence.mintConfluence;
-          lines.push(
-            'WALLET CONFLUENCE: ' + (c.signal || 'NO QUALIFIED CONFLUENCE'),
-            'Independent groups: ' + c.independentGroups + ' / ' + c.required,
-            'Distinct slots: ' + c.distinctSlots,
-            'Fresh passing gate: ' + (c.gateFresh ? 'YES' : 'NO'),
-            'Latest qualifying buy: ' + (c.latest ? new Date(c.latest).toLocaleString() : 'none'),
-            'Confluence blockers: ' + (c.reasons?.length ? c.reasons.join(', ') : 'none')
-          );
-        } else {
-          lines.push('WALLET CONFLUENCE: UNKNOWN / UNAVAILABLE (HTTP ' + confluenceResponse.status + ')');
-          if (confluence.error || confluence.detail) lines.push('Confluence error: ' + (confluence.error || confluence.detail));
-        }
-        if (securityResponse.ok && security.ok) {
-          lines.push(
-            'MINT CONTROLS: ' + (security.mintControlsVerdict || 'UNKNOWN'),
-            'OVERALL TOKEN SECURITY: ' + (security.securityVerdict || 'UNKNOWN'),
-            'RPC SLOT: ' + (security.slot ?? 'unknown'),
-            'OBSERVED AT: ' + (security.observedAt || 'unknown')
-          );
-          for (const check of (Array.isArray(security.checks) ? security.checks : [])) {
-            lines.push(String(check.check || 'check') + ': ' + String(check.status || 'UNKNOWN') + (check.reason ? ' — ' + check.reason : ''));
-          }
-          if (security.reason) lines.push('LIMITATION: ' + security.reason);
-          if (security.cache) lines.push('RPC CACHE: ' + security.cache);
-        } else {
-          lines.push('MINT CONTROLS: UNKNOWN / UNAVAILABLE (HTTP ' + securityResponse.status + ')');
-          if (security.error || security.message) lines.push('Security error: ' + (security.error || security.message));
-        }
-        resultEl.textContent = lines.join('\n');
-        const visibleReport = document.getElementById('v6-report-content');
-        visibleReport.replaceChildren();
-        const addReportCard = (title, value, detail) => {
-          const card=document.createElement('div'); card.className='mi-report-card';
-          const head=document.createElement('div'); head.className='mi-kicker'; head.textContent=title;
-          const val=document.createElement('div'); val.className='text-base font-bold text-white mt-2'; val.textContent=value;
-          card.append(head,val);
-          if(detail){const p=document.createElement('p');p.className='text-xs mi-muted mt-2 leading-5';p.textContent=detail;card.append(p);}
-          visibleReport.append(card);
+      if(event)event.preventDefault();
+      const input=document.getElementById('v6-mint-input');
+      const mint=input.value.trim();
+      const resultEl=document.getElementById('v6-mint-result');
+      const reportEl=document.getElementById('v6-report-content');
+      if(!mint){resultEl.textContent='Enter a mint address first.';return;}
+      resultEl.textContent='Collecting DexScreener market observations and finalized Solana RPC evidence…';
+      reportEl.replaceChildren();
+      try{
+        const response=await fetch('/api/v6/coin-intelligence?mint='+encodeURIComponent(mint),{cache:'no-store'});
+        const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
+        const report=data.report||{};
+        const card=(title,value,detail)=>{
+          const el=document.createElement('div');el.className='mi-report-card';
+          const h=document.createElement('div');h.className='mi-kicker';h.textContent=title;
+          const v=document.createElement('div');v.className='text-base font-bold text-white mt-2';v.textContent=value;
+          el.append(h,v);
+          if(detail){const p=document.createElement('p');p.className='text-xs mi-muted mt-2 leading-5';p.textContent=detail;el.append(p);}
+          reportEl.append(el);
         };
-        addReportCard('Overall token verdict',security.securityVerdict||'UNKNOWN',security.reason||'Partial mint-control evidence is not a full coin safety assessment.');
-        addReportCard('Mint controls',security.mintControlsVerdict||'UNKNOWN','Finalized RPC slot: '+(security.slot??'unknown')+' · Observed: '+(security.observedAt||'unknown'));
-        const checks=Array.isArray(security.checks)?security.checks:[];
-        const list=document.createElement('div');list.className='mi-report-card';
-        const title=document.createElement('div');title.className='mi-kicker mb-2';title.textContent='Individual evidence checks';list.append(title);
-        if(checks.length){checks.forEach(c=>{const row=document.createElement('div');row.className='mi-check';const n=document.createElement('span');n.className='text-slate-200';n.textContent=String(c.check||'Check');const st=document.createElement('span');st.className='font-mono text-[10px] font-bold';st.textContent=String(c.status||'UNKNOWN');st.style.color=String(c.status).toUpperCase()==='PASS'?'#65e4c5':'#fbbf24';row.append(n,st);list.append(row);if(c.reason){const why=document.createElement('p');why.className='text-[11px] mi-muted mt-1';why.textContent=String(c.reason);list.append(why);}});}else{const p=document.createElement('p');p.className='text-xs mi-muted';p.textContent='No individual checks returned.';list.append(p);}
-        visibleReport.append(list);
-        const walletKnown=confluenceResponse.ok&&confluence.ok&&confluence.mintConfluence;
-        const c=walletKnown?confluence.mintConfluence:null;
-        addReportCard('Optional wallet confluence',walletKnown?(c.signal||'No qualified confluence'):'UNKNOWN / UNAVAILABLE',walletKnown?'Independent groups: '+c.independentGroups+' / '+c.required+' · Distinct slots: '+c.distinctSlots+' · Fresh gate: '+(c.gateFresh?'yes':'no')+'. Supporting signal only.':'Wallet coverage unavailable; this does not block the mint-control inspection.');
-        addReportCard('Coverage limitations','Full coin verdict remains UNKNOWN','LP control, holder concentration, sellability and creator history are not yet included in this endpoint.');
-        await loadV6Dashboard();
-      } catch (error) {
-        const message = 'LIVE LOOKUP FAILED: ' + String(error.message || error);
-        resultEl.textContent = message;
-        const report = document.getElementById('v6-report-content');
-        report.replaceChildren();
-        const failure = document.createElement('div');
-        failure.className = 'mi-report-card text-sm text-rose-300';
-        failure.textContent = message + ' · No safety verdict was produced.';
-        report.append(failure);
+        card('Final intelligence verdict',report.verdict||'INSUFFICIENT_EVIDENCE',report.verdictMeaning||'No complete verdict was produced.');
+        card('Evidence coverage',String(report.coverage?.passed||0)+' passed · '+String(report.coverage?.failed||0)+' failed · '+String(report.coverage?.unresolved||0)+' unresolved','Coverage ratio: '+String(report.coverage?.ratio??0)+' · Confidence: '+String(report.confidence??0));
+        card('Data sources','DexScreener: '+data.sourceStatus?.dexScreener+' · Solana RPC: '+data.sourceStatus?.solanaRpc,'Observed: '+(data.observedAt||'unknown')+' · Simulated: no');
+        const evidence=document.createElement('div');evidence.className='mi-report-card';
+        const title=document.createElement('div');title.className='mi-kicker mb-2';title.textContent='Auditable evidence ledger';evidence.append(title);
+        (report.evidence||[]).forEach(item=>{
+          const row=document.createElement('div');row.className='mi-check';
+          const left=document.createElement('div');left.className='min-w-0';
+          const name=document.createElement('div');name.className='text-xs text-slate-200';name.textContent=item.check;
+          const why=document.createElement('div');why.className='text-[10px] mi-muted mt-1 break-words';why.textContent=(item.reason||'')+(item.source?' · '+item.source:'')+(item.evidenceRef?' · '+item.evidenceRef:'');
+          left.append(name,why);
+          const status=document.createElement('span');status.className='font-mono text-[10px] font-bold';status.textContent=item.status;
+          status.style.color=item.status==='PASS'?'#65e4c5':item.status==='FAIL'?'#fb7185':'#fbbf24';
+          row.append(left,status);evidence.append(row);
+        });
+        reportEl.append(evidence);
+        const raw=document.createElement('details');raw.className='mi-report-card';
+        const summary=document.createElement('summary');summary.className='text-xs font-semibold cursor-pointer';summary.textContent='Raw report JSON (copyable audit record)';
+        const pre=document.createElement('pre');pre.className='text-[10px] mi-muted whitespace-pre-wrap break-all mt-3';pre.textContent=JSON.stringify(report,null,2);
+        raw.append(summary,pre);reportEl.append(raw);
+        resultEl.textContent='MINT: '+mint+'\nVERDICT: '+report.verdict+'\nCOVERAGE: '+JSON.stringify(report.coverage)+'\nOBSERVED: '+data.observedAt+'\nSOURCE STATUS: '+JSON.stringify(data.sourceStatus);
+      }catch(error){
+        const message='LIVE LOOKUP FAILED: '+String(error.message||error);
+        resultEl.textContent=message;
+        const failure=document.createElement('div');failure.className='mi-report-card text-sm text-rose-300';failure.textContent=message+' · No safety verdict was produced.';reportEl.append(failure);
       }
     }
     setInterval(() => { if (state.activeTab === 'v6') loadV6Dashboard(); }, 60000);
