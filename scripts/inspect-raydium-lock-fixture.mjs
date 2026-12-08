@@ -490,8 +490,9 @@ await fs.writeFile(outputPath, JSON.stringify(output, null, 2) + '\n', 'utf8');
 console.log(JSON.stringify({
   status: output.status,
   rpcSource: output.rpcSource,
+  globalLockScan: output.globalLockScan ?? null,
   pagesRead: output.candidateDiscovery?.pagesRead ?? [],
-  candidates: output.candidateDiscovery?.eligibleCpmmPoolsWithNonzeroBurnPercent ?? 0,
+  candidates: output.candidateDiscovery?.eligibleCpmmPoolsWithNonzeroBurnPercent ?? output.globalLockScan?.distinctPoolLpPairs ?? 0,
   inspections: output.inspections.map(item => ({
     status: item.status,
     poolAddress: item.candidate?.poolAddress,
