@@ -164,3 +164,45 @@ export function verifyRaydiumClmmPositionCustody({
     }
   };
 }
+
+const CLMM_PERSONAL_POSITION_DISCRIMINATOR = Buffer.from('466f967ee60f1975', 'hex');
+const CLMM_PERSONAL_POSITION_SIZE = 281;
+
+/** Decode the official Raydium CLMM PersonalPositionState account. */
+export function decodeRaydiumClmmPersonalPosition({ row, clmmProgramId } = {}) {
+  const account = row?.account;
+  const encoded = Array.isArray(account?.data) && account.data[1] === 'base64'
+    ? account.data[0] : null;
+  if (!clmmProgramId || account?.owner !== String(clmmProgramId)) {
+    return { supported: false, reason: 'Personal-position account owner is not the expected Raydium CLMM program' };
+  }
+  if (typeof encoded !== 'string') {
+    return { supported: false, reason: 'Personal-position account is not base64 encoded' };
+  }
+  const data = Buffer.from(encoded, 'base64');
+  if (data.length !== CLMM_PERSONAL_POSITION_SIZE ||
+      !data.subarray(0, 8).equals(CLMM_PERSONAL_POSITION_DISCRIMINATOR)) {
+    return { supported: false, reason: 'Personal-position account does not match the 281-byte official layout/discriminator' };
+  }
+  let liquidity = 0n;
+  for (let i = 15; i >= 0; i--) liquidity = (liquidity << 8n) + BigInt(data[81 + i]);
+  return {
+    supported: true,
+    address: String(row?.pubkey || ''),
+    programOwner: account.owner,
+    bump: data[8],
+    nftMint: encodeBase58(data.subarray(9, 41)),
+    poolId: encodeBase58(data.subarray(41, 73)),
+    tickLowerIndex: data.readInt32LE(73),
+    tickUpperIndex: data.readInt32LE(77),
+    liquidityRaw: liquidity.toString(),
+    tokenFeesOwed0Raw: data.readBigUInt64LE(129).toString(),
+    tokenFeesOwed1Raw: data.readBigUInt64LE(137).toString()
+  };
+}
+
+export const RAYDIUM_CLMM_PERSONAL_POSITION_LAYOUT = Object.freeze({
+  accountSize: CLMM_PERSONAL_POSITION_SIZE,
+  discriminatorHex: CLMM_PERSONAL_POSITION_DISCRIMINATOR.toString('hex'),
+  offsets: Object.freeze({ bump: 8, nftMint: 9, poolId: 41, tickLowerIndex: 73, tickUpperIndex: 77, liquidity: 81, tokenFeesOwed0: 129, tokenFeesOwed1: 137 })
+});
