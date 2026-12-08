@@ -14,6 +14,7 @@
 
 import fs from 'node:fs/promises';
 import { scoreCandidate, calculatePaperBuy, calculatePaperSell, detectBasicMarketWarnings, calculateTopHolderConcentration, analyzeCreatorSignals, summarizeCrossTokenClusters, evaluateDiscoveryPrefilter, calculateJupiterQuoteExit, analyzeNarrativeFootprint, summarizePaperLearning, evaluateSolanaHardSecurityGates } from './meme-radar-v5-intelligence.mjs';
+import { buildMintSecurityEvidence, evaluateSecurityEvidence } from './security-engine.mjs';
 import { evaluatePositionRisk, calculatePositionSize, checkCircuitBreakers, parseTelegramCommand, makeStateLock } from './meme-radar-v5-risk-engine.mjs';
 import { RpcCreditGuard, SolanaEventListener, extractMintsFromTransaction, extractWalletTokenBuys, createSmartMoneyConfluence, computeEdgeProof } from './path2-runtime.mjs';
 import { PaperExecutionAdapter, SolanaLiveExecutionAdapter } from './execution-adapter.mjs';
@@ -325,7 +326,7 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     const [largest, supply, mintInfo] = await Promise.all([
       rpc('getTokenLargestAccounts', [tokenAddress, { commitment: 'confirmed' }], 1),
       rpc('getTokenSupply', [tokenAddress, { commitment: 'confirmed' }], 2),
-      rpc('getAccountInfo', [tokenAddress, { encoding: 'jsonParsed', commitment: 'confirmed' }], 3)
+      rpc('getAccountInfo', [tokenAddress, { encoding: 'jsonParsed', commitment: 'confirmed', withContext: true }], 3)
     ]);
     const accounts = largest?.value || [];
     const accountAddresses = accounts.map(account => account.address).filter(Boolean);
@@ -335,10 +336,17 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     const holderOwners = (ownerResponse?.value || []).map(account => account?.data?.parsed?.info?.owner || null);
     const accountsWithOwners = accounts.map((account, index) => ({ ...account, owner: holderOwners[index] || null }));
     const info = mintInfo?.value?.data?.parsed?.info || {};
-    const tokenProgramId=String(mintInfo?.value?.owner||'');
-    const tokenExtensions=Array.isArray(info.extensions)?info.extensions.map(x=>String(x.extension||x.type||'')):null;
-    const mintAuthority = info.mintAuthority || null;
-    const freezeAuthority = info.freezeAuthority || null;
+    const mintSecurity = buildMintSecurityEvidence({
+      mintAddress: tokenAddress,
+      accountInfo: mintInfo,
+      slot: mintInfo?.context?.slot,
+      source: 'Solana RPC',
+      observedAt: new Date().toISOString()
+    });
+    const tokenProgramId = mintSecurity.programId;
+    const tokenExtensions = mintSecurity.extensions;
+    const mintAuthority = mintSecurity.mintAuthority;
+    const freezeAuthority = mintSecurity.freezeAuthority;
     let authoritySignatureCount = null;
     if (mintAuthority) {
       try {
@@ -361,7 +369,9 @@ async function inspectSolanaHolders(tokenAddress, pairAddress = null) {
     const creatorSignals = analyzeCreatorSignals({
       mintAuthority, freezeAuthority, authoritySignatureCount, holderOwners, priorAuthorityRows: priorRows
     });
-    creatorSignals.tokenProgramId=tokenProgramId;creatorSignals.tokenExtensions=tokenExtensions;
+    creatorSignals.tokenProgramId=tokenProgramId;
+    creatorSignals.tokenExtensions=tokenExtensions;
+    creatorSignals.securityEvidence=mintSecurity.evidence;
     const currentObservation = { token: tokenAddress, creatorSignals };
     const relatedClusters = summarizeCrossTokenClusters([...priorRows, currentObservation])
       .filter(cluster => cluster.tokens.includes(tokenAddress));
@@ -660,6 +670,20 @@ async function monitorPositions({ discover = false } = {}) {
       let hardGate={pass:true,reasons:[]},bundleGate={pass:true,reason:'not-applicable'};
       if(pairObj.chainId==='solana'){
         hardGate=evaluateSolanaHardSecurityGates({mintAuthority:creatorData?.mintAuthority,freezeAuthority:creatorData?.freezeAuthority,holderDistribution:holderData,creatorSignals:creatorData,tokenProgramId:creatorData?.tokenProgramId,tokenExtensions:creatorData?.tokenExtensions});
+        const mintEvidenceVerdict = evaluateSecurityEvidence(
+          creatorData?.securityEvidence || [],
+          ['mint-authority', 'freeze-authority', 'token-2022-extensions']
+        );
+        if (mintEvidenceVerdict.verdict !== 'PASS') {
+          hardGate.pass = false;
+          hardGate.reasons.push('mint evidence verdict: ' + mintEvidenceVerdict.verdict);
+          for (const item of mintEvidenceVerdict.unresolvedChecks || []) {
+            hardGate.reasons.push(item.check + ': ' + item.status + (item.reason ? ' — ' + item.reason : ''));
+          }
+          for (const item of mintEvidenceVerdict.failures || []) {
+            hardGate.reasons.push(item.check + ': FAIL' + (item.reason ? ' — ' + item.reason : ''));
+          }
+        }
         if(!hardGate.pass){intelligence.tier='REJECT';intelligence.hardReject=true;intelligence.reasons.push(...hardGate.reasons);}
         // Launch-bundle analysis is required for both legacy and wallet-originated entries.
         if(sec.pass&&hardGate.pass){
