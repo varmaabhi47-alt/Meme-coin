@@ -136,3 +136,15 @@ Token-2022 policy refinement: the parser now uses an explicit low-risk allowlist
 - Added deterministic tests for positive, missing and zero-liquidity observations. These tests have not yet been executed in this environment.
 
 This is intentionally fail-closed and will reduce candidate throughput until audited pool-program adapters are implemented. A future adapter must identify the exact pool program and account layout, verify LP mint/position ownership and lock/burn destination from on-chain accounts, and attach slot-addressable evidence. A provider's generic liquidity field is not sufficient.
+
+
+## Implementation progress — Raydium CPMM pool and LP-holder inspection
+
+- Added a narrow adapter for the canonical Raydium CPMM program ID and PoolState discriminator/layout.
+- The adapter refuses unsupported owners, malformed account data, missing RPC slots and mismatched pool layouts.
+- For a verified CPMM pool, the bot extracts the LP mint and both underlying token mints from the published PoolState prefix, and checks that the audited token is actually one of the pool mints.
+- The bot then queries the LP mint supply, largest LP token accounts and parsed token-account owners through the existing rate-limited Solana RPC guard.
+- The resulting research record includes the largest observed LP holders and their share of LP mint supply. This is a top-holder snapshot, not a complete holder census.
+- LP lock/burn/withdrawal control remains UNKNOWN. We have not yet implemented a verified LP-lock-program parser, burn destination policy, or position-lock expiry verification. No LP lock claim or security PASS is produced from the concentration snapshot.
+- Unsupported DEXs remain UNKNOWN. This adapter does not cover Raydium AMM v4, Raydium CLMM, Orca Whirlpools, Meteora or launchpad bonding curves.
+- Tests were added for canonical program/discriminator recognition and fail-closed behavior. Tests have not been run in this environment.
