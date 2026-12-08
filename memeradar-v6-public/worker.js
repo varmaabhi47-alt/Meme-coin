@@ -1,14 +1,142 @@
+import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
+
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
   "Cache-Control": "no-store"
 };
-function headers() { return CORS; }
-function json(data, status, request) {
-  return Response.json(data, { status: status || 200, headers: headers(request) });
+function json(data, status = 200) {
+  return Response.json(data, { status, headers: CORS });
 }
 const nowMs = () => Date.now();
+const BASE58_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const MINT_REQUIRED_CHECKS = ["mint-authority", "freeze-authority", "token-2022-extensions"];
+
+async function inspectMintSecurity(request, env) {
+  const url = new URL(request.url);
+  const mint = String(url.searchParams.get("mint") || "").trim();
+  if (!BASE58_MINT.test(mint)) {
+    return json({ ok: false, error: "invalid_solana_mint_address" }, 400);
+  }
+
+  const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
+  if (!rpcUrl) {
+    return json({
+      ok: false,
+      mint,
+      securityVerdict: "UNKNOWN",
+      mintControlsVerdict: "UNKNOWN",
+      error: "rpc_not_configured",
+      message: "Configure HELIUS_RPC_URL as a Worker secret before live mint inspection.",
+      checks: MINT_REQUIRED_CHECKS.map(check => ({
+        check, status: "UNKNOWN", reason: "RPC endpoint is not configured"
+      })),
+      coverage: {
+        mintAuthority: "UNKNOWN",
+        freezeAuthority: "UNKNOWN",
+        token2022Extensions: "UNKNOWN",
+        liquidityAndLpControl: "NOT_CHECKED",
+        holderDistribution: "NOT_CHECKED",
+        sellability: "NOT_CHECKED",
+        creatorWalletHistory: "NOT_CHECKED"
+      }
+    }, 503);
+  }
+
+  const observedAt = new Date(nowMs()).toISOString();
+  let rpcResponse;
+  try {
+    rpcResponse = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: "memeradar-mint-security",
+        method: "getAccountInfo",
+        params: [mint, { encoding: "jsonParsed", commitment: "finalized" }]
+      })
+    });
+  } catch {
+    return json({
+      ok: false, mint, securityVerdict: "UNKNOWN", mintControlsVerdict: "UNKNOWN",
+      error: "solana_rpc_unreachable",
+      checks: MINT_REQUIRED_CHECKS.map(check => ({
+        check, status: "UNKNOWN", reason: "RPC network request failed"
+      }))
+    }, 502);
+  }
+
+  if (!rpcResponse.ok) {
+    const status = rpcResponse.status === 429 ? 429 : 502;
+    return json({
+      ok: false, mint, securityVerdict: "UNKNOWN", mintControlsVerdict: "UNKNOWN",
+      error: status === 429 ? "solana_rpc_rate_limited" : "solana_rpc_http_error",
+      upstreamStatus: rpcResponse.status,
+      message: "The provider did not return a usable account observation."
+    }, status);
+  }
+
+  let payload;
+  try {
+    payload = await rpcResponse.json();
+  } catch {
+    return json({
+      ok: false, mint, securityVerdict: "UNKNOWN", mintControlsVerdict: "UNKNOWN",
+      error: "solana_rpc_invalid_json"
+    }, 502);
+  }
+  if (payload?.error || !payload?.result || !payload.result.context ||
+      !Number.isSafeInteger(Number(payload.result.context.slot))) {
+    return json({
+      ok: false, mint, securityVerdict: "UNKNOWN", mintControlsVerdict: "UNKNOWN",
+      error: payload?.error ? "solana_rpc_error" : "solana_rpc_incomplete_response",
+      providerError: payload?.error ? {
+        code: payload.error.code ?? null,
+        message: String(payload.error.message || "RPC returned an error").slice(0, 240)
+      } : null
+    }, 502);
+  }
+
+  const built = buildMintSecurityEvidence({
+    mintAddress: mint,
+    accountInfo: payload.result,
+    source: "solana-rpc:getAccountInfo(jsonParsed,finalized)",
+    observedAt,
+    slot: payload.result.context.slot
+  });
+  const mintControls = evaluateSecurityEvidence(
+    built.evidence,
+    MINT_REQUIRED_CHECKS,
+    { now: Date.parse(observedAt) }
+  );
+
+  return json({
+    ok: true,
+    mint,
+    observedAt,
+    slot: payload.result.context.slot,
+    tokenProgram: built.programId,
+    mintAuthority: built.mintAuthority,
+    freezeAuthority: built.freezeAuthority,
+    extensions: built.extensions,
+    mintControlsVerdict: mintControls.verdict,
+    securityVerdict: "UNKNOWN",
+    reason: "Mint controls are only one part of token security; liquidity, LP control, holders, sellability and creator history have not been evaluated by this endpoint.",
+    checks: mintControls.checks,
+    coverage: {
+      mintAuthority: "CHECKED",
+      freezeAuthority: "CHECKED",
+      token2022Extensions: "CHECKED",
+      liquidityAndLpControl: "NOT_CHECKED",
+      holderDistribution: "NOT_CHECKED",
+      sellability: "NOT_CHECKED",
+      creatorWalletHistory: "NOT_CHECKED"
+    },
+    source: "Solana mainnet RPC"
+  });
+}
+
 async function mintConfluence(env, mint, now) {
   const active = await env.DB.prepare("SELECT address,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
   const rows = await env.DB.prepare("SELECT wallet,slot,occurred_at,sol_amount,correlation_group FROM smart_wallet_buys WHERE mint=? AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at DESC").bind(mint, now - 15 * 60 * 1000, now).all();
@@ -45,13 +173,23 @@ async function mintConfluence(env, mint, now) {
     ]
   };
 }
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(request) });
-    if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, request);
-    if (url.pathname === "/health") return json({ service: "MEME.RADAR V6 public read API", status: "ok", storage: "Cloudflare D1", mode: "read-only", simulated: false }, 200, request);
-    if (url.pathname !== "/dashboard") return json({ error: "not_found" }, 404, request);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+    if (url.pathname === "/health") return json({
+      service: "MEME.RADAR V6 public read API",
+      status: "ok",
+      storage: "Cloudflare D1",
+      mode: "read-only",
+      simulated: false,
+      tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
+      rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL)
+    });
+    if (url.pathname === "/token-security") return inspectMintSecurity(request, env);
+    if (url.pathname !== "/dashboard") return json({ error: "not_found" }, 404);
     try {
       const now = nowMs(), since = now - 15 * 60 * 1000;
       const [walletRows, buySummary, gateSummary] = await Promise.all([
@@ -73,12 +211,12 @@ export default {
       };
       const mint = String(url.searchParams.get("mint") || "").trim();
       if (mint) {
-        if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) return json({ error: "invalid_solana_mint_address" }, 400, request);
+        if (!BASE58_MINT.test(mint)) return json({ error: "invalid_solana_mint_address" }, 400);
         payload.mintConfluence = await mintConfluence(env, mint, now);
       }
-      return json(payload, 200, request);
+      return json(payload);
     } catch (error) {
-      return json({ ok: false, error: "live_d1_read_failed", detail: String(error?.message || error) }, 500, request);
+      return json({ ok: false, error: "live_d1_read_failed", detail: String(error?.message || error) }, 500);
     }
   }
 };
