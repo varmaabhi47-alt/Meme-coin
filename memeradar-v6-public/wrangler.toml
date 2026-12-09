@@ -1,8 +1,13 @@
 name = "memeradar-v6-public"
 main = "worker.js"
 compatibility_date = "2026-11-25"
+compatibility_flags = ["nodejs_compat"]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "memeradar_portfolio"
 database_id = "eaa50454-a109-49d3-8f47-d65e2191fd2f"
+  migrations_dir = "migrations"
+
+[triggers]
+crons = ["*/5 * * * *"]

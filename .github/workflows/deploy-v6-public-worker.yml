@@ -1,6 +1,8 @@
 name: Deploy V6 public read API
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +24,8 @@ jobs:
         run: npm install
       - name: Verify source and tests
         run: npm run v6:verify
+      - name: Bundle Worker without deploying
+        run: npx wrangler@4 deploy --dry-run --config memeradar-v6-public/wrangler.toml
       - name: Verify required deployment credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -29,16 +33,14 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub Actions secret: CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing GitHub Actions secret: CLOUDFLARE_ACCOUNT_ID"; exit 1; }
-      - name: Verify Helius RPC secret exists on Worker
+      # Worker integration secrets are deliberately not deployment prerequisites.
+      # The API can deploy in read-only / partial-coverage mode; /health reports
+      # which integrations are configured. Add Helius and Telegram secrets later.
+      - name: Apply V6 coin intelligence D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          npx wrangler@4 secret list --config memeradar-v6-public/wrangler.toml > /tmp/worker-secrets.json
-          grep -q '"name"[[:space:]]*:[[:space:]]*"HELIUS_RPC_URL"' /tmp/worker-secrets.json || {
-            echo "Missing Cloudflare Worker secret HELIUS_RPC_URL. Add it before deploying."
-            exit 1
-          }
+        run: npx wrangler@4 d1 migrations apply memeradar_portfolio --remote --config memeradar-v6-public/wrangler.toml
       - name: Deploy read-only V6 public Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -143,3 +143,47 @@ test("successful mint-security observations are cached briefly per client, RPC a
   assert.equal(secondBody.cache, "HIT");
   assert.equal(calls, 1);
 });
+
+test("launch webhook requires its own authorization secret", async () => {
+  const response=await worker.fetch(new Request("https://api.example.test/webhook/launch",{method:"POST",body:"[]"}),{});
+  assert.equal(response.status,401);
+  assert.equal((await response.json()).error,"unauthorized_launch_webhook");
+});
+
+test("launch webhook stores deduplicated token-mint events with transaction provenance", async () => {
+  const writes=[];
+  const DB={prepare(sql){return {bind(...args){return {run:async()=>{writes.push({sql,args});return {meta:{changes:1}};}};}};}};
+  const mint="B".repeat(32);
+  const event={type:"TOKEN_MINT",signature:"signature-fixture",slot:123,timestamp:1796750000,source:"PUMP_FUN",tokenTransfers:[{mint}]};
+  const request=new Request("https://api.example.test/webhook/launch",{
+    method:"POST",headers:{Authorization:"test-launch-secret","Content-Type":"application/json"},body:JSON.stringify([event])
+  });
+  const response=await worker.fetch(request,{HELIUS_LAUNCH_WEBHOOK_SECRET:"test-launch-secret",DB});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.accepted,1);
+  assert.equal(writes.length,2);
+  assert.ok(writes.some(x=>x.sql.includes("coin_launch_events")));
+  assert.ok(writes.some(x=>x.sql.includes("coin_discovery_events")));
+});
+
+
+test("evidence history endpoint returns persisted report snapshots", async () => {
+  const DB={prepare(sql){return {bind(...args){return {all:async()=>({results:[{
+    observed_at:"2026-12-09T00:00:00.000Z",verdict:"INSUFFICIENT_EVIDENCE",
+    evidence_json:JSON.stringify({mint:MINT,verdict:"INSUFFICIENT_EVIDENCE",coverage:{unresolved:17}}),
+    source_status_json:JSON.stringify({dexScreener:"OK",solanaRpc:"PARTIAL"})
+  }]})};}};}};
+  const response=await worker.fetch(req("/evidence?mint="+MINT),{DB});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.count,1);
+  assert.equal(body.snapshots[0].evidence.verdict,"INSUFFICIENT_EVIDENCE");
+  assert.equal(body.snapshots[0].sourceStatus.dexScreener,"OK");
+});
+
+test("evidence history endpoint rejects malformed mint addresses", async () => {
+  const response=await worker.fetch(req("/evidence?mint=invalid"),{});
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).error,"invalid_solana_mint_address");
+});

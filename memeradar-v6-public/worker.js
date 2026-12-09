@@ -1,10 +1,12 @@
 import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
+import { aggregateEvidence, makeEvidence, normalizeDexPairs, assessHolderConcentration, REQUIRED_COIN_CHECKS } from "../coin-intelligence.mjs";
+import { reconstructSolSwap } from "../swap-reconstruction.mjs";
 
 const DASHBOARD_ORIGIN = "https://memeradar-v4.pages.dev";
 const CORS = {
   "Access-Control-Allow-Origin": DASHBOARD_ORIGIN,
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Cache-Control": "no-store",
   "Vary": "Origin"
 };
@@ -25,11 +27,11 @@ function allowedOrigin(request) {
 
 // Per-isolate guardrail only; Cloudflare-level rate limiting is still needed
 // for a globally coordinated quota across multiple Worker isolates.
-function consumeTokenSecurityBudget(request) {
+function consumeTokenSecurityBudget(request, limit = TOKEN_SECURITY_LIMIT) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const now = nowMs();
   const recent = (tokenSecurityRequests.get(ip) || []).filter(ts => now - ts < TOKEN_SECURITY_WINDOW_MS);
-  if (recent.length >= TOKEN_SECURITY_LIMIT) {
+  if (recent.length >= limit) {
     tokenSecurityRequests.set(ip, recent);
     return false;
   }
@@ -184,9 +186,211 @@ async function inspectMintSecurity(request, env) {
   return json(result);
 }
 
+async function upstreamJson(url, init = {}) {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(`upstream_http_${response.status}`);
+  return response.json();
+}
+
+async function discoverLatestSolanaTokens() {
+  const payload = await upstreamJson("https://api.dexscreener.com/token-profiles/latest/v1");
+  const rows = Array.isArray(payload) ? payload : [];
+  return rows.filter(x => String(x.chainId || "").toLowerCase() === "solana" && BASE58_MINT.test(String(x.tokenAddress || "")))
+    .slice(0, 100).map(x => ({
+      mint: x.tokenAddress, chainId: "solana", source: "DexScreener token profiles",
+      url: x.url || null, icon: x.icon || null, header: x.header || null,
+      description: x.description || null, links: Array.isArray(x.links) ? x.links : []
+    }));
+}
+
+async function rpcCall(rpcUrl, method, params) {
+  const response = await fetch(rpcUrl, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: `mr-${method}`, method, params }),
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error(`rpc_http_${response.status}`);
+  const body = await response.json();
+  if (body?.error || !body?.result) throw new Error(String(body?.error?.message || "rpc_result_unavailable"));
+  return body.result;
+}
+
+async function collectRecentSwaps(env,mint,pairAddress,rpcUrl,observedAt) {
+  if(!pairAddress||!rpcUrl)return {scanned:0,stored:0,rows:[]};
+  const signatures=await rpcCall(rpcUrl,"getSignaturesForAddress",[pairAddress,{commitment:"finalized",limit:10}]);
+  let scanned=0,stored=0;
+  for(const entry of Array.isArray(signatures)?signatures:[]) {
+    if(!entry?.signature||entry.err)continue;
+    const seen=await env.DB.prepare("SELECT 1 AS seen FROM coin_trade_events WHERE mint=? AND signature=? LIMIT 1").bind(mint,entry.signature).first();
+    if(seen)continue;
+    const tx=await rpcCall(rpcUrl,"getTransaction",[entry.signature,{encoding:"jsonParsed",commitment:"finalized",maxSupportedTransactionVersion:0}]);
+    scanned++;
+    const owners=new Set();
+    for(const balance of [...(tx?.meta?.preTokenBalances||[]),...(tx?.meta?.postTokenBalances||[])]) {
+      if(balance?.mint===mint&&balance?.owner)owners.add(String(balance.owner));
+    }
+    for(const wallet of owners) {
+      const reconstructed=reconstructSolSwap({...tx,signature:entry.signature},wallet);
+      const swap=reconstructed.swap;
+      if(!swap||swap.mint!==mint)continue;
+      const result=await env.DB.prepare("INSERT OR IGNORE INTO coin_trade_events(mint,signature,wallet,side,token_amount,sol_amount,slot,block_time,observed_at,source) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(mint,entry.signature,wallet,swap.side,swap.tokenAmount,swap.solAmount,swap.slot||tx.slot||null,swap.blockTime||tx.blockTime||null,observedAt,"Solana finalized RPC / reconstructSolSwap").run();
+      stored+=Number(result.meta?.changes||0);
+    }
+  }
+  const rows=await env.DB.prepare("SELECT mint,signature,wallet,side,token_amount,sol_amount,slot,block_time,observed_at,source FROM coin_trade_events WHERE mint=? ORDER BY block_time DESC LIMIT 500").bind(mint).all();
+  return {scanned,stored,rows:rows.results||[]};
+}
+
+function summarizeObservedPnl(rows) {
+  const wallets=new Map();
+  for(const row of [...rows].sort((a,b)=>(Number(a.block_time)||0)-(Number(b.block_time)||0))) {
+    const wallet=String(row.wallet||"");if(!wallet)continue;
+    const state=wallets.get(wallet)||{lots:[],realizedPnlSol:0,closedTrades:0,buys:0,sells:0};
+    const tokens=Number(row.token_amount),sol=Number(row.sol_amount);
+    if(!(tokens>0&&sol>0))continue;
+    if(row.side==="BUY"){state.lots.push({tokens,costSol:sol});state.buys++;}
+    else if(row.side==="SELL"){
+      state.sells++;let remaining=tokens,cost=0;
+      while(remaining>1e-12&&state.lots.length){
+        const lot=state.lots[0],take=Math.min(remaining,lot.tokens),fraction=take/lot.tokens;
+        cost+=lot.costSol*fraction;lot.tokens-=take;lot.costSol-=lot.costSol*fraction;remaining-=take;
+        if(lot.tokens<=1e-12)state.lots.shift();
+      }
+      if(remaining<=1e-9){state.realizedPnlSol+=sol-cost;state.closedTrades++;}
+    }
+    wallets.set(wallet,state);
+  }
+  const out=[...wallets.entries()].map(([wallet,x])=>({wallet,realizedPnlSol:Number(x.realizedPnlSol.toFixed(9)),closedTrades:x.closedTrades,buys:x.buys,sells:x.sells,openTokenLots:x.lots.length}));
+  return {walletsObserved:out.length,closedTrades:out.reduce((n,x)=>n+x.closedTrades,0),buyers:out.filter(x=>x.buys>0).length,sellers:out.filter(x=>x.sells>0).length,netRealizedPnlSol:Number(out.reduce((n,x)=>n+x.realizedPnlSol,0).toFixed(9)),wallets:out.slice(0,30)};
+}
+
+function analyzeObservedTradePatterns(rows,launchSlot=null) {
+  const buys=rows.filter(x=>x.side==="BUY"),sells=rows.filter(x=>x.side==="SELL");
+  const bySlot=new Map();
+  for(const row of buys){const slot=Number(row.slot);if(!Number.isFinite(slot))continue;const set=bySlot.get(slot)||new Set();set.add(row.wallet);bySlot.set(slot,set);}
+  const sameSlot=[...bySlot.entries()].filter(([,wallets])=>wallets.size>=2).map(([slot,wallets])=>({slot,wallets:wallets.size}));
+  const early=Number.isFinite(Number(launchSlot))?buys.filter(x=>Number(x.slot)>=Number(launchSlot)&&Number(x.slot)<=Number(launchSlot)+5):[];
+  const roundTrips=[];
+  const byWallet=new Map();
+  for(const row of rows){const list=byWallet.get(row.wallet)||[];list.push(row);byWallet.set(row.wallet,list);}
+  for(const [wallet,list] of byWallet) {
+    const ordered=list.slice().sort((a,b)=>(Number(a.block_time)||0)-(Number(b.block_time)||0));
+    for(let i=0;i<ordered.length;i++)if(ordered[i].side==="BUY") {
+      const next=ordered.slice(i+1).find(x=>x.side==="SELL"&&Number(x.block_time)-Number(ordered[i].block_time)<=60);
+      if(next)roundTrips.push({wallet,buySignature:ordered[i].signature,sellSignature:next.signature,seconds:Number(next.block_time)-Number(ordered[i].block_time)});
+    }
+  }
+  return {sameSlotBuyClusters:sameSlot,earlyBuyCount:early.length,earlyBuyers:[...new Set(early.map(x=>x.wallet))].length,rapidRoundTrips:roundTrips.slice(0,30),sampledBuys:buys.length,sampledSells:sells.length};
+}
+
+/** Coin-first report. Unsupported analyses are explicitly unresolved, not guessed. */
+async function inspectCoinIntelligence(mint, env) {
+  const observedAt = new Date().toISOString();
+  const evidence = [];
+  const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
+  let pairs = [], dexError = null, mintData = null, supply = null, largest = null, tradeScan={scanned:0,stored:0,rows:[]};
+  try {
+    const dex = await upstreamJson("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint));
+    pairs = normalizeDexPairs(dex, { mint, observedAt });
+    if (!pairs.length) dexError = "DexScreener returned no matching Solana pair";
+    else {
+      const best = [...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+      const liq = best.liquidityUsd;
+      evidence.push(makeEvidence({
+        check:"liquidity-depth", status: Number.isFinite(liq) && liq >= 10000 ? "PASS" : "FAIL",
+        source:"DexScreener /latest/dex/tokens", observedAt,
+        evidenceRef: best.url || best.pairAddress || ("mint:" + mint),
+        reason: Number.isFinite(liq) ? ("Observed pair liquidity: " + Math.round(liq) + " USD (screening floor: $10,000)") : "Pair liquidity field is missing",
+        confidence:0.85, maxAgeMs:120000, details:{liquidityUsd:liq,pairAddress:best.pairAddress,dexId:best.dexId}
+      }));
+      try {
+        const prior=await env.DB.prepare("SELECT observed_at,liquidity_usd FROM coin_market_snapshots WHERE mint=? AND pair_address=? ORDER BY id DESC LIMIT 1").bind(mint,best.pairAddress).first();
+        const priorAt=Date.parse(prior?.observed_at||"");
+        const priorLiq=Number(prior?.liquidity_usd);
+        if(prior&&Number.isFinite(priorAt)&&Date.now()-priorAt<=15*60*1000&&priorLiq>0&&Number.isFinite(liq)) {
+          const changePct=(liq/priorLiq-1)*100;
+          evidence.push(makeEvidence({check:"liquidity-behaviour",status:changePct<=-30?"FAIL":"PASS",source:"DexScreener time-series snapshots",observedAt,evidenceRef:best.url||("pair:"+best.pairAddress),reason:"Observed liquidity change "+changePct.toFixed(1)+"% since "+prior.observed_at,confidence:0.75,maxAgeMs:120000,details:{previousLiquidityUsd:priorLiq,currentLiquidityUsd:liq,changePct}}));
+        }
+      } catch {}
+    }
+  } catch (error) { dexError = String(error?.message || error); }
+
+  if (rpcUrl) {
+    const results = await Promise.allSettled([
+      rpcCall(rpcUrl,"getAccountInfo",[mint,{encoding:"jsonParsed",commitment:"finalized"}]),
+      rpcCall(rpcUrl,"getTokenSupply",[mint,{commitment:"finalized"}]),
+      rpcCall(rpcUrl,"getTokenLargestAccounts",[mint,{commitment:"finalized"}])
+    ]);
+    if (results[0].status === "fulfilled") mintData = results[0].value;
+    if (results[1].status === "fulfilled") supply = results[1].value;
+    if (results[2].status === "fulfilled") largest = results[2].value;
+    if (mintData?.context && mintData?.value) {
+      const built = buildMintSecurityEvidence({mintAddress:mint,accountInfo:mintData,source:"Solana finalized RPC getAccountInfo",observedAt,slot:mintData.context.slot});
+      evidence.push(...built.evidence);
+    }
+    if (supply?.value && largest?.value) {
+      const concentration = assessHolderConcentration(largest.value, supply.value.amount);
+      evidence.push(makeEvidence({check:"holder-concentration",status:"UNKNOWN",source:"Solana finalized RPC getTokenSupply + getTokenLargestAccounts",observedAt,evidenceRef:"slot:"+(supply.context?.slot || "unknown")+":mint:"+mint,reason:"Largest token accounts observed, but account owners/LP vaults are not resolved; beneficial-owner concentration cannot yet be established",details:concentration}));
+    }
+    if(pairs.length) {
+      const best=[...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+      try { tradeScan=await collectRecentSwaps(env,mint,best.pairAddress,rpcUrl,observedAt); }
+      catch(error) { tradeScan={scanned:0,stored:0,rows:[],error:String(error?.message||error)}; }
+    }
+  }
+
+  let launch=null;
+  try { launch=await env.DB.prepare("SELECT signature,event_type,source,slot,observed_at FROM coin_launch_events WHERE mint=? ORDER BY observed_at DESC LIMIT 1").bind(mint).first(); } catch {}
+  const tradeRows=tradeScan.rows||[];
+  const pnlSummary=summarizeObservedPnl(tradeRows);
+  const patterns=analyzeObservedTradePatterns(tradeRows,launch?Number(launch.slot):null);
+  const tradeRefs=tradeRows.slice(0,20).map(x=>"signature:"+x.signature);
+  evidence.push(makeEvidence({check:"wallet-pnl",status:"UNKNOWN",source:"Solana finalized RPC / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:tradeRows.length?"Observed-window realized PnL reconstructed from a bounded pool-transaction sample; this is not a complete wallet ledger":"No reconstructable swap history was returned for the sampled pool transactions",details:{...pnlSummary,transactionsScanned:tradeScan.scanned,transactionsStored:tradeScan.stored,coverage:"bounded recent sample"}}));
+  evidence.push(makeEvidence({check:"sniper-activity",status:"UNKNOWN",source:"Solana finalized RPC / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.earlyBuyCount?"Buys were observed within the first five slots after the recorded launch/pool event; this alone does not prove automated sniping":"Launch slot or early transaction sample is incomplete",details:{launchSlot:launch?.slot??null,earlyBuyCount:patterns.earlyBuyCount,earlyBuyers:patterns.earlyBuyers}}));
+  evidence.push(makeEvidence({check:"launch-bundles",status:"UNKNOWN",source:"Solana finalized RPC / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.sameSlotBuyClusters.length?"Multiple wallets bought in the same slot; this is a same-slot cluster, not proof of a private bundle":"No same-slot multi-wallet buy cluster found in the bounded sample",details:{sameSlotBuyClusters:patterns.sameSlotBuyClusters}}));
+  evidence.push(makeEvidence({check:"wash-trading",status:"UNKNOWN",source:"Solana finalized RPC / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.rapidRoundTrips.length?"Rapid buy/sell round trips observed; these may be trading activity and are not by themselves proof of wash trading":"No rapid round trip found in the bounded sample",details:{rapidRoundTrips:patterns.rapidRoundTrips}}));
+  if(launch) evidence.push(makeEvidence({check:"launch-event",status:"PASS",source:"Helius Enhanced Webhook / "+String(launch.source||"program event"),observedAt:launch.observed_at,evidenceRef:"signature:"+launch.signature,reason:"On-chain token/pool lifecycle event received and persisted",confidence:0.9,details:{eventType:launch.event_type,slot:launch.slot}}));
+
+  const existing = new Set(evidence.map(x=>x.check));
+  for (const check of REQUIRED_COIN_CHECKS) if (!existing.has(check)) {
+    const source = check === "liquidity-depth" ? "DexScreener" : rpcUrl ? "Solana RPC coverage boundary" : "Provider not configured";
+    evidence.push(makeEvidence({check,status:"UNKNOWN",source,observedAt,evidenceRef:null,reason:
+      check === "lp-control" ? "LP mint/burn, locker and pool-vault ownership verification is not implemented in this report adapter" :
+      check === "sellability" ? "No independent finalized transaction simulation or route-level sellability proof is available" :
+      check === "holder-concentration" ? "Owner-resolved holder distribution is unavailable" :
+      check === "wallet-funding-links" ? "No verified funding-transfer graph is available for the observed buyers" :
+      check === "wallet-clusters" ? "Funding-linked entity clustering is not yet derived from complete wallet transfer histories" :
+      check === "developer-behaviour" || check === "creator-history" ? "Creator identity and historical deployment/exit attribution are not yet verified" :
+      check === "whale-exits" ? "Largest beneficial owners and their complete sell flows are not yet resolved" :
+      check === "liquidity-behaviour" ? "A prior comparable liquidity snapshot is not yet available" :
+      "Required provider observation is unavailable"}));
+  }
+  let walletConfluence = null;
+  try { walletConfluence = await mintConfluence(env,mint,Date.now()); } catch {}
+  if (walletConfluence) evidence.push(makeEvidence({
+    check:"smart-wallet-confluence",status:walletConfluence.signal?"PASS":"UNKNOWN",
+    source:"Cloudflare D1 / Helius SWAP webhook",observedAt,
+    evidenceRef:walletConfluence.evidenceRefs?.join(",")||null,
+    reason:walletConfluence.signal ? "Independent curated-wallet buy confluence observed across distinct slots" : (walletConfluence.reasons||[]).join(", ") || "No qualifying confluence observation",
+    confidence:walletConfluence.signal?0.7:null,
+    details:{independentGroups:walletConfluence.independentGroups,distinctSlots:walletConfluence.distinctSlots,gateFresh:walletConfluence.gateFresh}
+  }));
+  const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
+  return {
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
+    dexScreenerError:dexError, pairs,
+    mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
+    supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
+    largestTokenAccounts:largest?.value || null,
+    tradeScan:{scanned:tradeScan.scanned,stored:tradeScan.stored,rows:tradeRows.length,error:tradeScan.error||null},
+    report
+  };
+}
+
 async function mintConfluence(env, mint, now) {
   const active = await env.DB.prepare("SELECT address,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
-  const rows = await env.DB.prepare("SELECT wallet,slot,occurred_at,sol_amount,correlation_group FROM smart_wallet_buys WHERE mint=? AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at DESC").bind(mint, now - 15 * 60 * 1000, now).all();
+  const rows = await env.DB.prepare("SELECT wallet,signature,slot,occurred_at,sol_amount,correlation_group FROM smart_wallet_buys WHERE mint=? AND occurred_at>=? AND occurred_at<=? ORDER BY occurred_at DESC").bind(mint, now - 15 * 60 * 1000, now).all();
   const gate = await env.DB.prepare("SELECT passed,checked_at FROM token_gate_status WHERE mint=?").bind(mint).first();
   const byAddress = new Map((active.results || []).map(w => [String(w.address), w]));
   const eligible = (rows.results || []).filter(row => {
@@ -212,6 +416,7 @@ async function mintConfluence(env, mint, now) {
     required: 2,
     gateFresh,
     signal: signal ? "SMART_MONEY_CONFLUENCE" : null,
+    evidenceRefs: independent.map(r => `signature:${String(r.signature||"unknown")}:slot:${String(r.slot||"unknown")}`),
     latest: Math.max(0, ...independent.map(r => Number(r.occurred_at) || 0)),
     reasons: [
       ...(independent.length < 2 ? ["insufficient-independent-wallets"] : []),
@@ -221,11 +426,130 @@ async function mintConfluence(env, mint, now) {
   };
 }
 
+const LAUNCH_PROGRAMS = Object.freeze({
+  pump: "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+  pumpSwap: "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA",
+  raydiumAmmV4: "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
+  raydiumClmm: "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
+  raydiumCpmm: "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C"
+});
+const QUOTE_MINTS = new Set([
+  "So11111111111111111111111111111111111111112",
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+]);
+
+function constantTimeEqual(a,b) {
+  if(!a||!b||a.length!==b.length)return false;
+  let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+  return diff===0;
+}
+function eventMints(event) {
+  const found=new Set();
+  const add=value=>{const mint=String(value||"");if(BASE58_MINT.test(mint)&&!QUOTE_MINTS.has(mint))found.add(mint);};
+  for(const transfer of event?.tokenTransfers||[])add(transfer?.mint);
+  for(const change of event?.accountData||[])for(const token of change?.tokenBalanceChanges||[])add(token?.mint);
+  const walk=(value,key="",depth=0)=>{
+    if(depth>5||value==null)return;
+    if(typeof value==="string"){if(/mint|tokenAddress/i.test(key))add(value);return;}
+    if(Array.isArray(value)){for(const item of value)walk(item,key,depth+1);return;}
+    if(typeof value==="object")for(const [k,v] of Object.entries(value))walk(v,k,depth+1);
+  };
+  walk(event?.events);
+  return [...found];
+}
+async function handleLaunchWebhook(request,env) {
+  const expected=String(env.HELIUS_LAUNCH_WEBHOOK_SECRET||"");
+  const supplied=request.headers.get("Authorization")||"";
+  if(!constantTimeEqual(expected,supplied))return json({ok:false,error:"unauthorized_launch_webhook"},401);
+  let events;try{events=JSON.parse(await request.text());}catch{return json({ok:false,error:"invalid_json"},400);}
+  if(!Array.isArray(events))events=[events];
+  let accepted=0,ignored=0;
+  for(const event of events) {
+    const type=String(event?.type||"").toUpperCase();
+    if(!["TOKEN_MINT","CREATE_POOL","ADD_LIQUIDITY"].includes(type)){ignored++;continue;}
+    const signature=String(event?.signature||"");
+    if(!signature){ignored++;continue;}
+    const observedAt=Number.isFinite(Number(event?.timestamp))
+      ? new Date(Number(event.timestamp)*1000).toISOString()
+      : new Date().toISOString();
+    const slot=Number.isSafeInteger(Number(event?.slot))?Number(event.slot):null;
+    const source=String(event?.source||"HELIUS_ENHANCED");
+    const mints=eventMints(event);
+    if(!mints.length){ignored++;continue;}
+    for(const mint of mints) {
+      const raw=JSON.stringify(event);
+      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO coin_launch_events(signature,mint,event_type,source,slot,observed_at,raw_json) VALUES(?,?,?,?,?,?,?)")
+        .bind(signature,mint,type,source,slot,observedAt,raw).run();
+      if(Number(inserted.meta?.changes||0)>0)accepted++;
+      await env.DB.prepare(`INSERT INTO coin_discovery_events(mint,first_seen_at,last_seen_at,source,profile_json)
+        VALUES(?,?,?,?,?) ON CONFLICT(mint) DO UPDATE SET last_seen_at=excluded.last_seen_at,source=excluded.source,profile_json=excluded.profile_json`)
+        .bind(mint,observedAt,observedAt,"Helius enhanced "+type,JSON.stringify({mint,source,type,signature,slot,observedAt})).run();
+    }
+  }
+  return json({ok:true,received:events.length,accepted,ignored,source:"Helius Enhanced Webhook"},200);
+}
+
+async function persistDiscoveredProfiles(env, profiles, observedAt) {
+  for (const item of profiles) {
+    await env.DB.prepare(`INSERT INTO coin_discovery_events (mint,first_seen_at,last_seen_at,source,profile_json)
+      VALUES (?,?,?,?,?) ON CONFLICT(mint) DO UPDATE SET last_seen_at=excluded.last_seen_at,profile_json=excluded.profile_json`)
+      .bind(item.mint,observedAt,observedAt,item.source,JSON.stringify(item)).run();
+  }
+}
+
+async function persistScheduledReport(env, report, sourceStatus, observedAt, pairs = []) {
+  const previous = await env.DB.prepare("SELECT last_verdict,telegram_last_sent_at FROM coin_discovery_events WHERE mint=?").bind(report.mint).first();
+  await env.DB.prepare("INSERT INTO coin_evidence_snapshots (mint,observed_at,verdict,evidence_json,source_status_json) VALUES (?,?,?,?,?)")
+    .bind(report.mint,observedAt,report.verdict,JSON.stringify(report),JSON.stringify(sourceStatus)).run();
+  await env.DB.prepare("UPDATE coin_discovery_events SET last_report_at=?,last_verdict=?,last_evidence_json=? WHERE mint=?")
+    .bind(observedAt,report.verdict,JSON.stringify(report),report.mint).run();
+  const best=[...(pairs||[])].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+  if(best?.pairAddress) await env.DB.prepare("INSERT INTO coin_market_snapshots(mint,observed_at,pair_address,liquidity_usd,volume_5m_usd,volume_1h_usd,price_usd,slot) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(report.mint,observedAt,best.pairAddress,best.liquidityUsd,best.volume?.m5??null,best.volume?.h1??null,best.priceUsd??null,null).run();
+
+  // Notify only on a newly observed HIGH_RISK state; never spam every polling cycle.
+  const token=String(env.TELEGRAM_BOT_TOKEN||"").trim();
+  const chat=String(env.TELEGRAM_CHAT_ID||"").trim();
+  if (token && chat && report.verdict==="HIGH_RISK" && previous?.last_verdict!=="HIGH_RISK") {
+    const findings=(report.evidence||[]).map(x=>`${x.status} · ${x.check}: ${x.reason||"No reason supplied"} | source=${x.source||"unknown"} | ref=${x.evidenceRef||"none"}`).join("\n");
+    const message=`🚨 MEME.RADAR HIGH RISK\nMint: ${report.mint}\nVerdict: ${report.verdict}\nObserved: ${observedAt}\nCoverage: ${report.coverage?.passed||0} pass / ${report.coverage?.failed||0} fail / ${report.coverage?.unresolved||0} unknown or stale\n\nFull evidence ledger:\n${findings}\n\nDashboard: https://memeradar-v4.pages.dev/\nRead-only intelligence; not a safety guarantee.`.slice(0,3900);
+    const response=await fetch(`https://api.telegram.org/bot${token}/sendMessage`,{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({chat_id:chat,text:message,disable_web_page_preview:true}),
+      signal:AbortSignal.timeout(8000)
+    });
+    const result=await response.json().catch(()=>({}));
+    if(response.ok && result.ok) await env.DB.prepare("UPDATE coin_discovery_events SET telegram_last_sent_at=? WHERE mint=?").bind(observedAt,report.mint).run();
+    else console.error("Telegram delivery failed",response.status,result?.description||"provider error");
+  }
+}
+
+async function runScheduledIntelligence(env) {
+  const observedAt=new Date().toISOString();
+  const profiles=await discoverLatestSolanaTokens();
+  await persistDiscoveredProfiles(env,profiles,observedAt);
+  const cutoff=new Date(Date.now()-5*60*1000).toISOString();
+  const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_seen_at DESC LIMIT 5").bind(cutoff).all();
+  for(const row of pending.results||[]) {
+    try {
+      const data=await inspectCoinIntelligence(String(row.mint),env);
+      await persistScheduledReport(env,data.report,data.sourceStatus,data.observedAt,data.pairs);
+    } catch(error) {
+      console.error("Scheduled coin inspection failed",String(row.mint),String(error?.message||error));
+    }
+  }
+}
+
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduledIntelligence(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!allowedOrigin(request)) return json({ error: "origin_not_allowed" }, 403);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === "/webhook/launch" && request.method === "POST") return handleLaunchWebhook(request,env);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
     if (url.pathname === "/health") return json({
       service: "MEME.RADAR V6 public read API",
@@ -234,8 +558,55 @@ export default {
       mode: "read-only",
       simulated: false,
       tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
-      rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL)
+      coinIntelligenceEndpoint: "GET /coin-intelligence?mint=<solana-mint>",
+      discoveryEndpoint: "GET /discover",
+      rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL),
+      telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
+      scheduledDiscovery: "every 5 minutes",
+      launchWebhook: "POST /webhook/launch",
+      launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET),
+      launchPrograms: LAUNCH_PROGRAMS
     });
+    if (url.pathname === "/discover") {
+      try {
+        const observedAt=new Date().toISOString();
+        const profiles=await discoverLatestSolanaTokens();
+        const launchRows=await env.DB.prepare("SELECT mint,source,event_type,signature,slot,observed_at FROM coin_launch_events WHERE observed_at>=? ORDER BY observed_at DESC LIMIT 100").bind(new Date(Date.now()-24*60*60*1000).toISOString()).all();
+        const byMint=new Map(profiles.map(x=>[x.mint,{...x,sources:[x.source]}]));
+        for(const event of launchRows.results||[]) {
+          const prior=byMint.get(event.mint)||{mint:event.mint,chainId:"solana",source:"Helius Enhanced Webhook",sources:[]};
+          if(!prior.sources.includes("Helius Enhanced Webhook"))prior.sources.push("Helius Enhanced Webhook");
+          prior.launchEvent={type:event.event_type,signature:event.signature,slot:event.slot,observedAt:event.observed_at};
+          byMint.set(event.mint,prior);
+        }
+        return json({ok:true,simulated:false,sources:["DexScreener token profiles","Helius Enhanced launch/pool events"],observedAt,tokens:[...byMint.values()].slice(0,150)});
+      } catch (error) { return json({ok:false,simulated:false,error:"coin_discovery_failed",detail:String(error?.message||error)},502); }
+    }
+    if (url.pathname === "/coin-intelligence") {
+      if(!consumeTokenSecurityBudget(request,3)) return json({ok:false,error:"coin_intelligence_rate_limited",retryAfterSeconds:60,report:aggregateEvidence({mint:null,evidence:[],requiredChecks:REQUIRED_COIN_CHECKS})},429);
+      const mint=String(url.searchParams.get("mint")||"").trim();
+      if(!BASE58_MINT.test(mint)) return json({ok:false,error:"invalid_solana_mint_address"},400);
+      try { return json(await inspectCoinIntelligence(mint,env)); }
+      catch(error) { return json({ok:false,simulated:false,mint,error:"coin_intelligence_failed",detail:String(error?.message||error),report:aggregateEvidence({mint,evidence:[],requiredChecks:REQUIRED_COIN_CHECKS})},502); }
+    }
+    if (url.pathname === "/evidence") {
+      const mint = String(url.searchParams.get("mint") || "").trim();
+      if (!BASE58_MINT.test(mint)) return json({ ok: false, error: "invalid_solana_mint_address" }, 400);
+      try {
+        const rows = await env.DB.prepare(
+          "SELECT observed_at,verdict,evidence_json,source_status_json FROM coin_evidence_snapshots WHERE mint=? ORDER BY observed_at DESC LIMIT 50"
+        ).bind(mint).all();
+        const snapshots = (rows.results || []).map(row => {
+          let evidence = null, sourceStatus = null;
+          try { evidence = JSON.parse(row.evidence_json); } catch {}
+          try { sourceStatus = JSON.parse(row.source_status_json); } catch {}
+          return { observedAt: row.observed_at, verdict: row.verdict, evidence, sourceStatus };
+        });
+        return json({ ok: true, simulated: false, mint, count: snapshots.length, snapshots });
+      } catch (error) {
+        return json({ ok: false, error: "evidence_history_unavailable", detail: String(error?.message || error) }, 503);
+      }
+    }
     if (url.pathname === "/token-security") {
       if (!consumeTokenSecurityBudget(request)) {
         return json({

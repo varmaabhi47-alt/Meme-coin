@@ -24,3 +24,5 @@ jobs:
         run: npm install
       - name: Run syntax and test suite
         run: npm run v6:verify
+      - name: Bundle V6 Worker without deployment
+        run: npx wrangler@4 deploy --dry-run --config memeradar-v6-public/wrangler.toml
