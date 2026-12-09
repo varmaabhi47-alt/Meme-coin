@@ -218,16 +218,40 @@ async function discoverLatestSolanaTokens() {
     }));
 }
 
+const RPC_MIN_INTERVAL_MS = 200; // 5 requests/second per isolate; global quotas still need provider-side limits.
+let rpcQueue = Promise.resolve();
+let lastRpcStartedAt = 0;
+
 async function rpcCall(rpcUrl, method, params) {
-  const response = await fetch(rpcUrl, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: `mr-${method}`, method, params }),
-    signal: AbortSignal.timeout(8000)
-  });
-  if (!response.ok) throw new Error(`rpc_http_${response.status}`);
-  const body = await response.json();
-  if (body?.error || !body?.result) throw new Error(String(body?.error?.message || "rpc_result_unavailable"));
-  return body.result;
+  const execute = async () => {
+    const waitMs = Math.max(0, RPC_MIN_INTERVAL_MS - (Date.now() - lastRpcStartedAt));
+    if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
+    lastRpcStartedAt = Date.now();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(rpcUrl, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: `mr-${method}`, method, params }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (response.status === 429 && attempt === 0) {
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000;
+        if (delayMs <= 2000) {
+          await new Promise(resolve => setTimeout(resolve, Math.max(250, delayMs)));
+          continue;
+        }
+        throw new Error(`rpc_http_429_retry_after_${Math.ceil(delayMs / 1000)}s`);
+      }
+      if (!response.ok) throw new Error(`rpc_http_${response.status}`);
+      const body = await response.json();
+      if (body?.error || !body?.result) throw new Error(String(body?.error?.message || "rpc_result_unavailable"));
+      return body.result;
+    }
+    throw new Error("rpc_http_429_retries_exhausted");
+  };
+  const task = rpcQueue.then(execute, execute);
+  rpcQueue = task.catch(() => {});
+  return task;
 }
 
 async function collectRecentSwaps(env,mint,pairAddress,rpcUrl,observedAt) {
