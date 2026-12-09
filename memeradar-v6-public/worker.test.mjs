@@ -339,7 +339,7 @@ test("coin intelligence consumes raw Helius webhook events and reconstructs cons
     };
     return { ...result, bind() { return result; } };
   }};
-  const response = await worker.fetch(req("/coin-intelligence?mint=" + MINT), { DB });
+  const response = await worker.fetch(req("/coin-intelligence?mint=" + MINT, { "CF-Connecting-IP": "192.0.2.250" }), { DB });
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.sourceStatus.heliusWebhook, "OK");
