@@ -62,13 +62,22 @@ export default {
       let authDiff=0;for(let i=0;i<expected.length;i++)authDiff|=expected.charCodeAt(i)^supplied.charCodeAt(i);if(authDiff!==0)return json({error:"unauthorized_webhook"},401,request);
       const raw=await request.text();let events;try{events=JSON.parse(raw);}catch{return json({error:"invalid_json"},400,request);}if(!Array.isArray(events))events=[events];
       const active=await env.DB.prepare("SELECT address,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
-      const meta=new Map((active.results||[]).map(w=>[w.address,w]));if(!meta.size)return json({error:"curated_active_wallets_empty"},409,request);
-      let stored=0,underSize=0,ambiguousNative=0,invalidTimestamp=0;
+      const meta=new Map((active.results||[]).map(w=>[w.address,w]));
+      let rawStored=0,rawMints=0,stored=0,underSize=0,ambiguousNative=0,invalidTimestamp=0;
       for(const event of events){
         if(String(event?.type||"").toUpperCase()!=="SWAP"||event?.transactionError)continue;
         const eventSeconds=Number(event?.timestamp),eventSlot=Number(event?.slot);
-        if(!Number.isFinite(eventSeconds)||eventSeconds<=0||eventSeconds*1000>Date.now()+60000||!Number.isSafeInteger(eventSlot)||eventSlot<=0){invalidTimestamp++;continue;}
+        const signature=String(event?.signature||"");
+        if(!Number.isFinite(eventSeconds)||eventSeconds<=0||eventSeconds*1000>Date.now()+60000||!Number.isSafeInteger(eventSlot)||eventSlot<=0||!/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature)){invalidTimestamp++;continue;}
+        const observedAt=new Date().toISOString();
+        const rawWrite=await env.DB.prepare("INSERT OR IGNORE INTO coin_raw_webhook_events(signature,event_type,slot,block_time,observed_at,source,raw_json) VALUES(?,?,?,?,?,?,?)")
+          .bind(signature,"SWAP",eventSlot,Math.floor(eventSeconds),observedAt,"Helius Enhanced Webhook",JSON.stringify(event)).run();
+        rawStored+=Number(rawWrite.meta?.changes||0);
         const transfers=Array.isArray(event.tokenTransfers)?event.tokenTransfers:[],walletBuyMap=new Map();
+        for(const mint of new Set(transfers.map(t=>String(t?.mint||"")).filter(m=>/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)))){
+          const link=await env.DB.prepare("INSERT OR IGNORE INTO coin_raw_webhook_mints(signature,mint) VALUES(?,?)").bind(signature,mint).run();
+          rawMints+=Number(link.meta?.changes||0);
+        }
         for(const t of transfers){const wallet=String(t.toUserAccount||""),mint=String(t.mint||""),amount=Number(t.tokenAmount||0);if(!meta.has(wallet)||!mint||!Number.isFinite(amount)||amount<=0)continue;const key=wallet+"|"+mint,prior=walletBuyMap.get(key);if(prior)prior.tokenAmount=Number(prior.tokenAmount||0)+amount;else walletBuyMap.set(key,{...t,toUserAccount:wallet,mint,tokenAmount:amount});}
         const walletBuy=[...walletBuyMap.values()];
         for(const transfer of walletBuy){
@@ -87,9 +96,11 @@ export default {
         }
       }
       await env.DB.prepare("DELETE FROM smart_wallet_buys WHERE occurred_at<?").bind(Date.now()-30*24*60*60*1000).run();
+      await env.DB.prepare("DELETE FROM coin_raw_webhook_events WHERE block_time<?").bind(Math.floor(Date.now()/1000)-30*24*60*60).run();
+      await env.DB.prepare("DELETE FROM coin_raw_webhook_mints WHERE signature NOT IN (SELECT signature FROM coin_raw_webhook_events)").run();
       const recent=await env.DB.prepare("SELECT DISTINCT mint FROM smart_wallet_buys WHERE occurred_at>=?").bind(Date.now()-15*60*1000).all();
       const confluence=[];for(const row of recent.results||[]){const result=await getConfluence(env,row.mint);if(result.signal)confluence.push({signal:result.signal,...result});}
-      return json({ok:true,stored,underSize,ambiguousNative,invalidTimestamp,confluence,gateRequired:true},200,request);
+      return json({ok:true,rawStored,rawMints,stored,underSize,ambiguousNative,invalidTimestamp,activeWallets:meta.size,confluence,gateRequired:true},200,request);
     }
     if(url.pathname==="/smart-wallet-buys"&&request.method==="GET"){
       if(!authorized(request,env))return json({error:"unauthorized"},401,request);
