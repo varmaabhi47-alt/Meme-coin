@@ -50,3 +50,20 @@ test("overall confidence weights resolved evidence quality by coverage",()=>{
  const expected=Math.round((0.9/REQUIRED_COIN_CHECKS.length)*1000)/1000;
  assert.equal(report.confidence,expected);
 });
+
+test("holder concentration aggregates sampled SPL token-account authorities without claiming beneficial ownership",()=>{
+ const r=assessHolderConcentration(
+  [{address:"a",amount:"600"},{address:"b",amount:"100"},{address:"c",amount:"100"}],
+  "1000",
+  {authorityAccounts:[
+   {owner:"owner1",amount:"400"},
+   {owner:"owner1",amount:"100"},
+   {owner:"owner2",amount:"200"}
+  ]}
+ );
+ assert.equal(r.top10Pct,80);
+ assert.equal(r.top10AuthorityPct,70);
+ assert.equal(r.authorityAccountsResolved,3);
+ assert.equal(r.uniqueAuthorities,2);
+ assert.match(r.authorityMethod,/not beneficial-owner identity/);
+});
