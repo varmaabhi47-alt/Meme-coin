@@ -3069,7 +3069,8 @@ main();
             const meta=document.createElement('div');meta.className='text-[10px] mi-muted mt-1';
             const liquidity=item.liquidityUsd==null?'liquidity n/a':'liquidity USD '+Number(item.liquidityUsd).toLocaleString(undefined,{maximumFractionDigits:0});
 const coverage=item.coverage?(' · '+Number(item.coverage.passed||0)+' pass / '+Number(item.coverage.unresolved||0)+' unresolved'):'';
-meta.textContent=(item.verdict||'NOT_YET_REPORTED')+' · '+liquidity+coverage+' · '+(item.lastReportAt||'not yet reported');
+const marketSeen=item.marketObservedAt?(' · market observed '+item.marketObservedAt):' · market data not observed';
+meta.textContent=(item.verdict||'NOT_YET_REPORTED')+' · '+liquidity+coverage+marketSeen+' · report '+(item.lastReportAt||'not yet reported');
 details.append(mint,meta);
 const button=document.createElement('button');button.className='mi-nav border border-slate-700 shrink-0';button.textContent='Inspect';
 button.addEventListener('click',()=>{document.getElementById('v6-mint-input').value=item.mint||'';lookupV6Mint();});
@@ -3109,25 +3110,25 @@ try {
     async function loadV6Discovery() {
       const el=document.getElementById('v6-discovery-results');
       if(!el)return;
-      el.textContent='Loading latest DexScreener profiles and any received Helius launch events…';
+      el.textContent='Loading scheduled Solana discovery cache and received Helius launch events…';
       try{
         const response=await fetch('/api/v6/discover',{cache:'no-store'});
         const data=await response.json();
         if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
         el.replaceChildren();
         const heading=document.createElement('p');heading.className='text-xs mi-muted mb-2';
-        heading.textContent='Solana discovery candidates · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
+        heading.textContent='D1 discovery cache · '+data.tokens.length+' Solana candidates · response '+data.observedAt;el.append(heading);
         data.tokens.forEach(token=>{
           const row=document.createElement('div');row.className='mi-check';
           const left=document.createElement('div');left.className='min-w-0';
           const name=document.createElement('div');name.className='text-xs font-semibold text-white break-all';name.textContent=token.mint;
-          const sub=document.createElement('div');sub.className='text-[10px] mi-muted';sub.textContent=(Array.isArray(token.sources)?token.sources.join(' + '):token.source||'Discovery candidate')+' · click to investigate';
+          const sub=document.createElement('div');sub.className='text-[10px] mi-muted';sub.textContent=(Array.isArray(token.sources)?token.sources.join(' + '):token.source||'Discovery candidate')+(token.lastSeenAt?' · last seen '+token.lastSeenAt:'')+' · click to investigate';
           left.append(name,sub);
           const button=document.createElement('button');button.className='mi-nav border border-slate-700';button.textContent='Verify';
           button.addEventListener('click',()=>{document.getElementById('v6-mint-input').value=token.mint;lookupV6Mint();});
           row.append(left,button);el.append(row);
         });
-        if(!data.tokens.length)el.textContent='No latest Solana token profiles were returned by DexScreener.';
+        if(!data.tokens.length)el.textContent='No stored Solana candidates yet; the next scheduled provider refresh will populate the cache.';
       }catch(error){el.textContent='DISCOVERY UNAVAILABLE: '+String(error.message||error)+' · No candidates were invented.';}
     }
 
