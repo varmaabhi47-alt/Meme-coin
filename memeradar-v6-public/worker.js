@@ -405,8 +405,14 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
           const poolAccount={...poolInfo,pubkey:best.pairAddress};
           const clmm=buildRaydiumClmmPoolEvidence({poolAccount,tokenMint:mint,source:"Solana finalized RPC Raydium CLMM pool account",observedAt});
           const cpmm=buildRaydiumCpmmPoolEvidence({poolAccount,tokenMint:mint,source:"Solana finalized RPC Raydium CPMM pool account",observedAt});
+          const poolEvidence=[...(clmm.evidence||[]),...(cpmm.evidence||[])];
+          const identityFailure=poolEvidence.find(item=>item.check==="pool-program-identity"&&item.status==="FAIL");
           const supported=clmm.supported?clmm:cpmm.supported?cpmm:null;
-          if(supported) {
+          if(identityFailure) {
+            poolProgramStatus="FAIL";
+            evidence.push(identityFailure);
+            evidence.push(makeEvidence({check:"lp-control",status:"UNKNOWN",source:"Solana finalized RPC",observedAt,evidenceRef:"pair:"+best.pairAddress,reason:"Pool/token identity mismatch prevents LP-control inspection"}));
+          } else if(supported) {
             evidence.push(...supported.evidence);
             const identity=supported.evidence.find(item=>item.check==="pool-program-identity");
             poolProgramStatus=identity?.status==="PASS"?"VERIFIED":identity?.status==="FAIL"?"FAIL":"UNRESOLVED";
