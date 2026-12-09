@@ -187,9 +187,23 @@ async function inspectMintSecurity(request, env) {
 }
 
 async function upstreamJson(url, init = {}) {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
-  if (!response.ok) throw new Error(`upstream_http_${response.status}`);
-  return response.json();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(8000) });
+    if (response.status === 429 && attempt === 0) {
+      const retryAfter = Number(response.headers.get("Retry-After"));
+      const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000;
+      // Respect provider backoff. Do not hold a scheduled invocation open for
+      // a long Retry-After; surface the rate limit and let the next cron retry.
+      if (delayMs <= 2000) {
+        await new Promise(resolve => setTimeout(resolve, Math.max(250, delayMs)));
+        continue;
+      }
+      throw new Error(`upstream_http_429_retry_after_${Math.ceil(delayMs / 1000)}s:${new URL(url).pathname}`);
+    }
+    if (!response.ok) throw new Error(`upstream_http_${response.status}:${new URL(url).pathname}`);
+    return response.json();
+  }
+  throw new Error(`upstream_http_429_retries_exhausted:${new URL(url).pathname}`);
 }
 
 async function discoverLatestSolanaTokens() {
@@ -527,8 +541,14 @@ async function persistScheduledReport(env, report, sourceStatus, observedAt, pai
 
 async function runScheduledIntelligence(env) {
   const observedAt=new Date().toISOString();
-  const profiles=await discoverLatestSolanaTokens();
-  await persistDiscoveredProfiles(env,profiles,observedAt);
+  // Discovery is an optional upstream source. A transient DexScreener 429
+  // must not prevent already-known D1 candidates from receiving their due scan.
+  try {
+    const profiles=await discoverLatestSolanaTokens();
+    await persistDiscoveredProfiles(env,profiles,observedAt);
+  } catch(error) {
+    console.error("Scheduled discovery failed; continuing with stored candidates",String(error?.message||error));
+  }
   const cutoff=new Date(Date.now()-5*60*1000).toISOString();
   const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5").bind(cutoff).all();
   for(const row of pending.results||[]) {
