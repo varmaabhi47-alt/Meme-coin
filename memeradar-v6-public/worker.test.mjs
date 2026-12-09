@@ -237,7 +237,7 @@ test("scheduled intelligence rotates through the oldest due coin reports first",
   let scheduledWork;
   await worker.scheduled({}, { DB }, { waitUntil(promise) { scheduledWork = promise; } });
   await scheduledWork;
-  assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5/);
+  assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 20/);
   assert.doesNotMatch(selectSql, /ORDER BY last_seen_at DESC/);
 });
 
@@ -263,7 +263,7 @@ test("scheduled scans continue from stored D1 candidates when discovery is rate 
   await worker.scheduled({}, { DB }, { waitUntil(promise) { scheduledWork = promise; } });
   await scheduledWork;
   assert.equal(fetchCalls, 1);
-  assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5/);
+  assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 20/);
 });
 
 
