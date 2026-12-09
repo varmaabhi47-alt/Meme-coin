@@ -146,11 +146,11 @@ export function reconstructHeliusWebhookSwaps(event, mint, { observedAt = new Da
     const nativeIn = nativeTransfers.filter(t => String(t?.toUserAccount || "") === wallet && Number(t?.amount) > 0);
     let side = null, tokenAmount = 0, solAmount = 0;
     if (received.length > 0 && sent.length === 0 && nativeOut.length === 1 && nativeIn.length === 0) {
-      side = "buy";
+      side = "BUY";
       tokenAmount = received.reduce((sum, t) => sum + Number(t?.tokenAmount || 0), 0);
       solAmount = Number(nativeOut[0].amount) / 1e9;
     } else if (sent.length > 0 && received.length === 0 && nativeIn.length === 1 && nativeOut.length === 0) {
-      side = "sell";
+      side = "SELL";
       tokenAmount = sent.reduce((sum, t) => sum + Number(t?.tokenAmount || 0), 0);
       solAmount = Number(nativeIn[0].amount) / 1e9;
     }
