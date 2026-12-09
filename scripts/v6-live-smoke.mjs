@@ -58,6 +58,8 @@ for (const [label, result] of [["Worker dashboard", workerDashboard], ["Pages da
   requireCondition(body.walletCounts && ["ACTIVE", "WATCH", "MUTED"].every(key => Number.isFinite(body.walletCounts[key])), `${label}: wallet summary malformed`);
 }
 add("Worker + Pages dashboard", `${pagesDashboard.body.coinIntelligence.discoveredCandidates} stored coin candidates; Helius raw events 24h: ${pagesDashboard.body.coinIntelligence.heliusRawEvents24h}; reconstructed swaps: ${pagesDashboard.body.coinIntelligence.heliusReconstructedSwaps24h}; active wallets: ${pagesDashboard.body.coinIntelligence.activeCuratedWallets}`);
+const latestDashboardCandidate = pagesDashboard.body.coinIntelligence.latestCandidates[0];
+if (latestDashboardCandidate) requireCondition(Object.prototype.hasOwnProperty.call(latestDashboardCandidate, "marketObservedAt"), "Pages dashboard: market observation timestamp missing");
 
 const discovery = await getJson("Pages cached discovery", PAGES + "/api/v6/discover");
 requireCondition(discovery.body.ok === true && discovery.body.simulated === false && Array.isArray(discovery.body.tokens), "Pages cached discovery: response contract missing");
