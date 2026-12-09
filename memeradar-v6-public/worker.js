@@ -551,7 +551,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === "/webhook/launch" && request.method === "POST") return handleLaunchWebhook(request,env);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    if (url.pathname === "/health") return json({
+    if (url.pathname === "/" || url.pathname === "/health") return json({
       service: "MEME.RADAR V6 public read API",
       status: "ok",
       storage: "Cloudflare D1",
