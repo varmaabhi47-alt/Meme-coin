@@ -59,6 +59,11 @@ for (const [label, result] of [["Worker dashboard", workerDashboard], ["Pages da
 }
 add("Worker + Pages dashboard", `${pagesDashboard.body.coinIntelligence.discoveredCandidates} stored coin candidates; Helius raw events 24h: ${pagesDashboard.body.coinIntelligence.heliusRawEvents24h}; reconstructed swaps: ${pagesDashboard.body.coinIntelligence.heliusReconstructedSwaps24h}; active wallets: ${pagesDashboard.body.coinIntelligence.activeCuratedWallets}`);
 
+const discovery = await getJson("Pages cached discovery", PAGES + "/api/v6/discover");
+requireCondition(discovery.body.ok === true && discovery.body.simulated === false && Array.isArray(discovery.body.tokens), "Pages cached discovery: response contract missing");
+requireCondition(discovery.body.source === "Cloudflare D1 / scheduled provider ingestion", "Pages cached discovery: endpoint must serve the scheduled D1 cache");
+add("Pages cached discovery", `${discovery.body.tokens.length} D1-backed candidates; no per-request provider fetch`);
+
 const candidate = pagesDashboard.body.coinIntelligence.latestCandidates.find(row => typeof row.mint === "string" && row.mint.length >= 32);
 if (candidate) {
   const [report, history] = await Promise.all([
