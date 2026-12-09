@@ -124,7 +124,7 @@ DexScreener token profiles are discovery candidates, not a canonical on-chain la
 - Worker observability/logging is enabled.
 - No Worker integration secrets are currently bound. Therefore Helius RPC inspection and authenticated launch-webhook intake are inactive, and Telegram alerts are skipped. DexScreener discovery is independent of those secrets.
 - The GitHub Actions deployment job could not pass its Cloudflare credential check. The Worker and D1 setup were completed directly through the connected Cloudflare account instead. The GitHub deployment workflow is now manual-only until its separate repository Actions credentials are configured.
-- Runtime HTTP health and the first scheduled discovery run still need confirmation. Do not describe the whole platform as fully production-verified until those checks and live Helius/Telegram paths have been exercised.
+- The deployed Worker root health route returned HTTP 200 in Cloudflare observability. The first scheduled discovery run has not yet been observed in D1 or Worker telemetry, so scheduled monitoring is not yet verified. Do not describe the whole platform as fully production-verified until a scheduled run persists records and the live Helius/Telegram paths have been exercised.
 
 ### Optional Worker integration secrets — add later
 
