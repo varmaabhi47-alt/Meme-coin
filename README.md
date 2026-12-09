@@ -90,60 +90,70 @@ The raw JSON artifact is retained in GitHub Actions for 14 days. It contains pub
 
 Run the fixture manually from **Actions → Raydium CLMM live lock fixture (read-only) → Run workflow**. Enter a pool address to inspect that pool, or leave it blank for a bounded global sample. The workflow also runs on relevant feature-branch code changes. The CPMM fixture workflow is separate.
 
-## V6.2 coin intelligence pipeline (feature branch / pending production deployment)
+## V6.2 coin intelligence pipeline (merged and deployed 2026-12-09)
 
-PR #19 adds the first connected coin-first pipeline:
-- DexScreener latest Solana token-profile discovery and per-mint pair/liquidity observations.
-- Finalized Solana RPC mint-account, token-supply and largest-token-account observations.
-- Bounded recent pool-transaction scanning through standard Solana RPC and the existing conservative `reconstructSolSwap` parser; observed-window wallet PnL, early-slot buy, same-slot cluster and rapid round-trip evidence is attached with explicit incomplete-sample caveats.
-- Five-minute liquidity snapshots and a short-window liquidity-drop check.
-- A unified evidence ledger with source, timestamp, reference, freshness, confidence and explicit unresolved checks.
-- A conservative verdict: `HIGH_RISK` for evidence-backed failures, `INSUFFICIENT_EVIDENCE` when any required evidence is missing/stale, and `NO_CRITICAL_FLAGS` only when all configured checks pass. It never emits `SAFE`.
-- D1 persistence for discovery records and time-stamped evidence snapshots.
-- A five-minute Cloudflare Cron monitor that processes up to five due candidates per run.
-- Deduplicated Telegram HIGH_RISK alerts that include the report evidence ledger and dashboard link.
-- Dashboard mint lookup, latest-token discovery and stored evidence-history views.
+PR #19 is merged into `main`. The coin-first V6 pipeline includes:
+- DexScreener latest Solana token-profile discovery and per-mint pair/market observations.
+- Finalized Solana RPC adapters for mint controls, token supply and largest token accounts (RPC remains inactive until its Worker secret is configured).
+- Bounded recent pool-transaction sampling and conservative swap reconstruction.
+- D1 persistence for discovery, launch events, sampled swaps, market snapshots and evidence snapshots.
+- A five-minute scheduled monitor, bounded to five due mints per run.
+- A shared evidence schema and conservative verdicts: `HIGH_RISK` for evidence-backed failures, `INSUFFICIENT_EVIDENCE` for missing/stale required checks, and `NO_CRITICAL_FLAGS` only when every configured required check passes. It never emits `SAFE`.
+- Dashboard lookup, latest-token discovery and stored evidence history.
+- Optional, deduplicated Telegram alerts for newly observed `HIGH_RISK` verdicts.
 
 ### Current coverage boundary — do not overstate
 
-This is an initial end-to-end data path, not completion of every intelligence engine. The following checks intentionally remain `UNKNOWN` until their adapters are implemented and validated:
-- LP locker/burn and pool-vault control for each supported pool type (the repository has Raydium layout/lock research helpers, but they are not yet fully wired into this per-coin pipeline).
-- Beneficial-owner holder concentration (largest token accounts are retrieved, but owner/LP-vault resolution is not yet complete).
-- Sellability/exit simulation.
+This is a deployed first-stage coin-intelligence pipeline, not a completed implementation of every investigation engine. The following checks intentionally remain `UNKNOWN` until their adapters are implemented and validated:
+- LP locker/burn and pool-vault control for each supported pool type.
+- Beneficial-owner holder concentration (largest token accounts are not beneficial owners).
+- Route-level sellability / exit simulation.
 - Creator deployment history and developer behaviour.
-- Funding-link graph, full-history wallet PnL, entity clusters, definitive bundle/sniper attribution and confirmed wash-trade detection remain incomplete. The current report includes bounded swap-derived observations only; those checks stay UNKNOWN.
+- Complete funding-link graphs, full-history wallet PnL, robust entity clusters, definitive bundle/sniper attribution and confirmed wash-trade detection.
 - Whale exits and longitudinal liquidity behaviour.
 
-DexScreener token profiles are discovery candidates, not a canonical on-chain launch event feed. A reliable independent launch-event feed still needs a verified program-event/webhook adapter and replay/backfill validation. No unknown check is counted as a pass.
-
-### New Worker configuration and launch-event webhook
-
-The public Worker requires these Cloudflare Worker secrets:
-- `HELIUS_RPC_URL` — Helius Solana mainnet RPC URL.
-- `HELIUS_LAUNCH_WEBHOOK_SECRET` — a strong random value used as the Helius webhook Authorization header.
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — Telegram delivery credentials.
-
-The current Cloudflare inventory showed **no secrets bound to `memeradar-v6-public`**. The guarded deploy workflow now checks all four names and will stop before deployment if any are missing. Add the values in Cloudflare Dashboard → Workers & Pages → `memeradar-v6-public` → Settings → Variables and Secrets. Never paste secret values into chat, source control or an issue.
-
-For independent on-chain launch/pool events, create a **separate Helius Enhanced webhook**:
-- Webhook URL: `https://memeradar-v6-public.varmaabhi47.workers.dev/webhook/launch`
-- Authorization header: the exact value stored in `HELIUS_LAUNCH_WEBHOOK_SECRET`.
-- Transaction types: `TOKEN_MINT`, `CREATE_POOL`, `ADD_LIQUIDITY`.
-- Monitored program addresses:
-  - Pump bonding curve: `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P`
-  - PumpSwap AMM: `pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`
-  - Raydium AMM v4: `675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8`
-  - Raydium CLMM: `CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK`
-  - Raydium CPMM: `CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C`
-
-This launch webhook is separate from the existing wallet-SWAP webhook so it does not change the latter's filtering or ingestion. The Worker validates the Authorization header, event type, mint format and transaction signature, then deduplicates and stores launch events in D1. Event decoding coverage must still be validated against real Pump/Raydium webhook samples before calling discovery exhaustive. Helius documents enhanced webhooks, program-address monitoring and transaction-type filters here: https://github.com/helius-labs/core-ai/blob/main/helius-plugin/skills/build/references/webhooks.md. Pump's official docs identify the Pump and PumpSwap program lifecycle here: https://github.com/pump-fun/pump-public-docs.
-
-The deploy workflow applies the D1 migrations, configures a five-minute Cron trigger and deploys only after the four Worker secrets are present. It remains manual and must be run after PR #19 is merged. The Worker is not production-updated merely because the Pages preview builds successfully.
+DexScreener token profiles are discovery candidates, not a canonical on-chain launch feed. The Helius launch webhook is an optional independent event source; its event decoding still needs validation against real provider samples. No unknown check is counted as a pass.
 
 ## Deployment status
 
-PR #11 is merged into `main`. Cloudflare confirms that the production Pages project `memeradar-v4` successfully deployed commit `d77661afdda3c08becb80bd03f9dbdf1c341df5a` from `main` on 2026-12-08; the canonical production deployment completed successfully. This verifies the dashboard Pages deployment, not the backend services.\n\nThe Cloudflare Worker inventory shows `memeradar-state-api` last modified on 2026-11-26 and `memeradar-v6-public` last modified on 2026-11-26, before the V6 security-first merge. They have not yet been redeployed from the merged V6 source. The existing D1 database was queried read-only and contains the expected application tables: `curated_smart_wallets`, `portfolio_state`, `smart_wallet_buys` and `token_gate_status` (plus Cloudflare's internal `_cf_KV` table); this confirms table presence, not that every migration or data path is correct. The current repository State API source still exposes legacy portfolio/trading-era behavior and must be refactored and reviewed before any redeployment. End-to-end webhook ingestion and Telegram delivery also need separate verification. Do not call the full platform production-ready until the Workers, D1 schema/data, webhook ingestion and Telegram path are checked together.
+- GitHub PR #19 merged into `main` at commit `5879f1056ea9373d8be62e25581227b276e4fee2`.
+- Cloudflare Worker `memeradar-v6-public` deployed from the merged source on 2026-12-09. The latest upload includes the `WITHDRAW_LIQUIDITY` event type.
+- The Worker is bound to the existing `memeradar_portfolio` D1 database.
+- All five V6 `coin_*` tables were created and verified in D1.
+- The Worker Cron trigger is configured for every five minutes (`*/5 * * * *`).
+- Worker observability/logging is enabled.
+- No Worker integration secrets are currently bound. Therefore Helius RPC inspection and authenticated launch-webhook intake are inactive, and Telegram alerts are skipped. DexScreener discovery is independent of those secrets.
+- The GitHub Actions deployment job could not pass its Cloudflare credential check. The Worker and D1 setup were completed directly through the connected Cloudflare account instead. The GitHub deployment workflow is now manual-only until its separate repository Actions credentials are configured.
+- Runtime HTTP health and the first scheduled discovery run still need confirmation. Do not describe the whole platform as fully production-verified until those checks and live Helius/Telegram paths have been exercised.
 
+### Optional Worker integration secrets — add later
+
+These are not deployment prerequisites. Until configured, the relevant evidence stays `UNKNOWN` and the integrations remain disabled.
+
+- `HELIUS_RPC_URL` — Helius Solana mainnet RPC URL, including its API key.
+- `HELIUS_LAUNCH_WEBHOOK_SECRET` — strong value used as the webhook Authorization header.
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` — Telegram delivery credentials.
+
+Never commit these values or paste them into chat.
+
+### GitHub Actions deployment credentials
+
+For future GitHub-managed deployments, configure repository Actions secrets:
+- `CLOUDFLARE_API_TOKEN` — least-privilege token with Workers Scripts Write and D1 Write permissions.
+- `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID.
+
+The deployment workflow is manual-only for now. It verifies source/tests, bundles the Worker, applies D1 migrations and deploys after those GitHub Actions credentials are available.
+
+### Helius launch webhook
+
+After the Worker is deployed and the Helius RPC and webhook secrets are set, configure an Enhanced webhook:
+
+- URL: `https://memeradar-v6-public.varmaabhi47.workers.dev/webhook/launch`
+- Authorization header: the exact value stored in `HELIUS_LAUNCH_WEBHOOK_SECRET`.
+- Transaction types: `TOKEN_MINT`, `CREATE_POOL`, `ADD_LIQUIDITY`, `WITHDRAW_LIQUIDITY`.
+- Monitor the Pump.fun, PumpSwap and Raydium launch/pool program addresses listed by `GET /health`.
+
+Helius webhook delivery is metered. Check current Free-plan limits and actual event volume before enabling broad program-level monitoring. Do not enable broad event subscriptions until usage is understood.
 
 ## Live mint-security API
 
@@ -159,16 +169,9 @@ The endpoint deliberately returns `securityVerdict: UNKNOWN` even when all mint 
 
 ### Deploying the public Worker
 
-The deployment workflow is manual: **Actions → Deploy V6 public read API → Run workflow**. It runs the complete V6 verification suite first, checks that the Cloudflare Worker already has the `HELIUS_RPC_URL` secret, and only then deploys the read-only Worker using `memeradar-v6-public/wrangler.toml`.
+The V6 public Worker is deployed. For future GitHub-managed deployments, use **Actions → Deploy V6 public read API → Run workflow** after configuring the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The workflow is manual-only while those credentials are not configured.
 
-Required GitHub Actions repository secrets:
-- `CLOUDFLARE_API_TOKEN` — Cloudflare API token with permission to deploy Workers.
-- `CLOUDFLARE_ACCOUNT_ID` — Cloudflare account ID.
-
-Required Cloudflare Worker secret:
-- `HELIUS_RPC_URL` — the Helius Solana mainnet RPC URL. Set it with `npx wrangler secret put HELIUS_RPC_URL --config memeradar-v6-public/wrangler.toml`.
-
-The workflow refuses to deploy if any required credential is missing. Never put the RPC URL or API token in source code, workflow YAML, or a public issue. This workflow deploys only the public read API; it does not change the State API Worker or D1 schema.
+Helius and Telegram Worker secrets are optional and can be added later. Without them, RPC-dependent checks remain `UNKNOWN`, the authenticated launch webhook is unavailable, and Telegram alerts are skipped. Never put secret values in source code, workflow YAML, or a public issue.
 
 
 ## V6 dashboard security integration
