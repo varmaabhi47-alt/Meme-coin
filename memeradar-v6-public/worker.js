@@ -841,7 +841,7 @@ export default {
         env.DB.prepare("SELECT COUNT(*) AS buys,COUNT(DISTINCT mint) AS mints FROM smart_wallet_buys WHERE occurred_at>=? AND occurred_at<=?").bind(since, now).first(),
         env.DB.prepare("SELECT COUNT(*) AS count FROM token_gate_status WHERE passed=1 AND checked_at>=? AND checked_at<=?").bind(now - 5 * 60 * 1000, now).first(),
         env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN last_report_at IS NOT NULL THEN 1 ELSE 0 END) AS reported, SUM(CASE WHEN last_verdict='HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk, SUM(CASE WHEN last_verdict='INSUFFICIENT_EVIDENCE' THEN 1 ELSE 0 END) AS insufficient FROM coin_discovery_events").first(),
-        env.DB.prepare("SELECT c.mint,c.source,c.last_seen_at,c.last_report_at,c.last_verdict,c.last_evidence_json,m.liquidity_usd,m.volume_1h_usd FROM coin_discovery_events c LEFT JOIN coin_market_snapshots m ON m.id=(SELECT MAX(ms.id) FROM coin_market_snapshots ms WHERE ms.mint=c.mint) ORDER BY COALESCE(c.last_report_at,c.last_seen_at) DESC,c.mint ASC LIMIT 8").all(),
+        env.DB.prepare("SELECT c.mint,c.source,c.last_seen_at,c.last_report_at,c.last_verdict,c.last_evidence_json,m.observed_at AS market_observed_at,m.liquidity_usd,m.volume_1h_usd FROM coin_discovery_events c LEFT JOIN coin_market_snapshots m ON m.id=(SELECT MAX(ms.id) FROM coin_market_snapshots ms WHERE ms.mint=c.mint) ORDER BY COALESCE(c.last_report_at,c.last_seen_at) DESC,c.mint ASC LIMIT 8").all(),
         env.DB.prepare("SELECT COUNT(*) AS active FROM curated_smart_wallets WHERE status='ACTIVE'").first(),
         env.DB.prepare("SELECT COUNT(*) AS events FROM coin_raw_webhook_events WHERE block_time>=?").bind(sinceSeconds).first(),
         env.DB.prepare("SELECT COUNT(*) AS trades FROM coin_trade_events WHERE source LIKE 'Helius Enhanced Webhook%' AND block_time>=?").bind(sinceSeconds).first()
@@ -872,6 +872,7 @@ export default {
               source: row.source,
               lastSeenAt: row.last_seen_at,
               lastReportAt: row.last_report_at,
+              marketObservedAt: row.market_observed_at || null,
               verdict: row.last_verdict || "NOT_YET_REPORTED",
               coverage: report?.coverage || null,
               liquidityUsd: row.liquidity_usd == null ? null : Number(row.liquidity_usd),
