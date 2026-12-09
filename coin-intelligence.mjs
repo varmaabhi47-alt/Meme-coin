@@ -125,5 +125,24 @@ export function assessHolderConcentration(accounts, supplyRaw, { excluded = [] }
   }).sort((a,b)=>a>b?-1:a<b?1:0);
   const sum = values.slice(0,10).reduce((a,b)=>a+b,0n);
   const pct = Number(sum*1000000n/supply)/10000;
-  return { known:true, top10Pct:pct, accountsObserved:values.length, method:"getTokenLargestAccounts/top10 over getTokenSupply", warning:pct>=50?"top-ten concentration at or above 50%":null };
+  const authorityBalances=new Map();
+  let authorityAccountsResolved=0;
+  for(const account of Array.isArray(arguments[2]?.authorityAccounts)?arguments[2].authorityAccounts:[]) {
+    const owner=String(account?.owner||"");
+    let amount=0n;
+    try { amount=BigInt(String(account?.amount)); } catch {}
+    if(!owner||amount<=0n)continue;
+    authorityAccountsResolved++;
+    authorityBalances.set(owner,(authorityBalances.get(owner)||0n)+amount);
+  }
+  const authorityValues=[...authorityBalances.values()].sort((a,b)=>a>b?-1:a<b?1:0);
+  const authoritySum=authorityValues.slice(0,10).reduce((a,b)=>a+b,0n);
+  const top10AuthorityPct=authorityAccountsResolved?Number(authoritySum*1000000n/supply)/10000:null;
+  return {
+    known:true, top10Pct:pct, accountsObserved:values.length,
+    top10AuthorityPct, authorityAccountsResolved, uniqueAuthorities:authorityBalances.size,
+    authorityMethod:"sampled token-account owner authorities; not beneficial-owner identity",
+    method:"getTokenLargestAccounts/top10 over getTokenSupply",
+    warning:pct>=50?"top-ten concentration at or above 50%":null
+  };
 }
