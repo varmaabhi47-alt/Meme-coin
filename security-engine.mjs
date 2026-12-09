@@ -521,11 +521,26 @@ export function buildRaydiumCpmmPoolEvidence({
   const lpMintBytes = data.subarray(136, 168);
   const token0MintBytes = data.subarray(168, 200);
   const token1MintBytes = data.subarray(200, 232);
+  const token0MintAddress = encodeBase58(token0MintBytes);
+  const token1MintAddress = encodeBase58(token1MintBytes);
+  if (tokenMint && ![token0MintAddress, token1MintAddress].includes(String(tokenMint))) {
+    return {
+      supported: false, slot,
+      evidence: [
+        createSecurityEvidence({ check: 'pool-program-identity', status: 'FAIL',
+          reason: 'Audited token mint is not one of the two mints in the verified CPMM pool', ...common }),
+        createSecurityEvidence({ check: 'lp-control', status: 'UNKNOWN',
+          reason: 'Pool/token identity mismatch prevents LP-control inspection', ...common })
+      ]
+    };
+  }
   const toB64 = bytes => bytes.toString('base64');
   return {
     supported: true,
     poolProgram: account.owner,
     slot,
+    token0MintAddress,
+    token1MintAddress,
     lpMintBytesBase64: toB64(lpMintBytes),
     token0MintBytesBase64: toB64(token0MintBytes),
     token1MintBytesBase64: toB64(token1MintBytes),
