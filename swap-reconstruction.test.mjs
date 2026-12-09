@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reconstructSolSwap} from './swap-reconstruction.mjs';
+import {reconstructSolSwap,reconstructHeliusWebhookSwaps} from './swap-reconstruction.mjs';
 
 const DEX='JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
 const wallet='wallet',mint='mintA',pool='pool';
@@ -33,4 +33,32 @@ test('rejects unresolved versioned transaction lookup addresses',()=>{
 });
 test('rejects non-SOL or same-direction flows conservatively',()=>{
   const result=reconstructSolSwap(baseTx({postSol:1_100_000_000}),wallet);assert.equal(result.swap,null);assert.match(result.reason,/do not oppose/);
+});
+
+const HELIUS_MINT='EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const HELIUS_WALLET='11111111111111111111111111111111';
+const HELIUS_SIGNATURE='5'.repeat(88);
+
+test('reconstructs a Helius SWAP buy only when one target-token receipt matches one outgoing SOL leg',()=>{
+ const event={type:'SWAP',signature:HELIUS_SIGNATURE,slot:77,timestamp:1700000000,
+  tokenTransfers:[{fromUserAccount:'Pool11111111111111111111111111111111',toUserAccount:HELIUS_WALLET,mint:HELIUS_MINT,tokenAmount:25}],
+  nativeTransfers:[{fromUserAccount:HELIUS_WALLET,toUserAccount:'Pool11111111111111111111111111111111',amount:500000000}]};
+ const rows=reconstructHeliusWebhookSwaps(event,HELIUS_MINT);
+ assert.equal(rows.length,1);assert.equal(rows[0].side,'buy');assert.equal(rows[0].tokenAmount,25);assert.equal(rows[0].solAmount,0.5);assert.equal(rows[0].slot,77);
+});
+
+test('reconstructs a Helius SWAP sell with one incoming SOL leg',()=>{
+ const event={type:'SWAP',signature:HELIUS_SIGNATURE,slot:78,timestamp:1700000001,
+  tokenTransfers:[{fromUserAccount:HELIUS_WALLET,toUserAccount:'Pool11111111111111111111111111111111',mint:HELIUS_MINT,tokenAmount:12}],
+  nativeTransfers:[{fromUserAccount:'Pool11111111111111111111111111111111',toUserAccount:HELIUS_WALLET,amount:250000000}]};
+ const rows=reconstructHeliusWebhookSwaps(event,HELIUS_MINT);
+ assert.equal(rows.length,1);assert.equal(rows[0].side,'sell');assert.equal(rows[0].tokenAmount,12);assert.equal(rows[0].solAmount,0.25);
+});
+
+test('skips ambiguous Helius multi-leg swaps and unrelated mints',()=>{
+ const base={type:'SWAP',signature:HELIUS_SIGNATURE,slot:79,timestamp:1700000002,
+  tokenTransfers:[{fromUserAccount:'Pool11111111111111111111111111111111',toUserAccount:HELIUS_WALLET,mint:HELIUS_MINT,tokenAmount:25}],
+  nativeTransfers:[{fromUserAccount:HELIUS_WALLET,toUserAccount:'Pool11111111111111111111111111111111',amount:500000000},{fromUserAccount:HELIUS_WALLET,toUserAccount:'Tip111111111111111111111111111111111',amount:1000}]};
+ assert.equal(reconstructHeliusWebhookSwaps(base,HELIUS_MINT).length,0);
+ assert.equal(reconstructHeliusWebhookSwaps({...base,nativeTransfers:[{fromUserAccount:HELIUS_WALLET,toUserAccount:'Pool11111111111111111111111111111111',amount:500000000}]},'DifferentMint111111111111111111111111111111').length,0);
 });
