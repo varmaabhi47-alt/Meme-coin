@@ -1,4 +1,4 @@
-import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
+import { buildMintSecurityEvidence, buildRaydiumClmmPoolEvidence, buildRaydiumCpmmPoolEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
 import { aggregateEvidence, makeEvidence, normalizeDexPairs, assessHolderConcentration, REQUIRED_COIN_CHECKS } from "../coin-intelligence.mjs";
 import { reconstructSolSwap, reconstructHeliusWebhookSwaps } from "../swap-reconstruction.mjs";
 
@@ -329,7 +329,7 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
   const observedAt = new Date().toISOString();
   const evidence = [];
   const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
-  let pairs = [], dexError = null, mintData = null, supply = null, largest = null, largestAuthorities = [], largestAuthorityError = null, tradeScan={scanned:0,stored:0,rows:[]};
+  let pairs = [], dexError = null, mintData = null, supply = null, largest = null, largestAuthorities = [], largestAuthorityError = null, poolProgramStatus = "NOT_APPLICABLE", poolProgramError = null, tradeScan={scanned:0,stored:0,rows:[]};
   try {
     if (Array.isArray(preloadedPairs)) {
       pairs = normalizeDexPairs({ pairs: preloadedPairs }, { mint, observedAt });
@@ -399,6 +399,32 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
     }
     if(pairs.length) {
       const best=[...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
+      if(rpcUrl&&/raydium/i.test(String(best.dexId||""))&&best.pairAddress) {
+        try {
+          const poolInfo=await rpcCall(rpcUrl,"getAccountInfo",[best.pairAddress,{encoding:"base64",commitment:"finalized"}]);
+          const poolAccount={...poolInfo,pubkey:best.pairAddress};
+          const clmm=buildRaydiumClmmPoolEvidence({poolAccount,tokenMint:mint,source:"Solana finalized RPC Raydium CLMM pool account",observedAt});
+          const cpmm=buildRaydiumCpmmPoolEvidence({poolAccount,tokenMint:mint,source:"Solana finalized RPC Raydium CPMM pool account",observedAt});
+          const supported=clmm.supported?clmm:cpmm.supported?cpmm:null;
+          if(supported) {
+            evidence.push(...supported.evidence);
+            const identity=supported.evidence.find(item=>item.check==="pool-program-identity");
+            poolProgramStatus=identity?.status==="PASS"?"VERIFIED":identity?.status==="FAIL"?"FAIL":"UNRESOLVED";
+          } else {
+            poolProgramStatus="UNRESOLVED";
+            evidence.push(makeEvidence({check:"pool-program-identity",status:"UNKNOWN",source:"Solana finalized RPC getAccountInfo(base64)",observedAt,evidenceRef:"pair:"+best.pairAddress,reason:"Raydium pool account did not match the supported CLMM or CPMM layouts; other pool programs remain unsupported",details:{accountOwner:poolAccount.value?.owner||null,dexId:best.dexId}}));
+            evidence.push(makeEvidence({check:"lp-control",status:"UNKNOWN",source:"Solana finalized RPC",observedAt,evidenceRef:"pair:"+best.pairAddress,reason:"LP lock and custody remain unverified for this pool layout"}));
+          }
+        } catch(error) {
+          poolProgramStatus="ERROR";
+          poolProgramError=String(error?.message||error);
+          evidence.push(makeEvidence({check:"pool-program-identity",status:"UNKNOWN",source:"Solana finalized RPC getAccountInfo(base64)",observedAt,evidenceRef:"pair:"+best.pairAddress,reason:"Raydium pool account retrieval failed; pool program identity remains unknown",details:{error:poolProgramError}}));
+        }
+      } else if(rpcUrl&&best.pairAddress) {
+        poolProgramStatus="NOT_SUPPORTED";
+      } else if(!rpcUrl) {
+        poolProgramStatus="NOT_CONFIGURED";
+      }
       try { tradeScan=await collectRecentSwaps(env,mint,best.pairAddress,rpcUrl,observedAt); }
       catch(error) { tradeScan={scanned:0,stored:0,rows:[],error:String(error?.message||error)}; }
     }
@@ -463,7 +489,7 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
   }));
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
-    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError&&!dexError.includes("no matching Solana pair")?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",holderAuthorities:largestAuthorities.length?"PARTIAL":largest?"UNRESOLVED":rpcUrl?"ERROR":"NOT_CONFIGURED",heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError&&!dexError.includes("no matching Solana pair")?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",holderAuthorities:largestAuthorities.length?"PARTIAL":largest?"UNRESOLVED":rpcUrl?"ERROR":"NOT_CONFIGURED",poolProgramIdentity:poolProgramStatus,heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
     dexScreenerError:dexError, pairs,
     mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
     supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
