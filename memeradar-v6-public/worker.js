@@ -1,6 +1,6 @@
 import { buildMintSecurityEvidence, evaluateSecurityEvidence } from "../security-engine.mjs";
 import { aggregateEvidence, makeEvidence, normalizeDexPairs, assessHolderConcentration, REQUIRED_COIN_CHECKS } from "../coin-intelligence.mjs";
-import { reconstructSolSwap } from "../swap-reconstruction.mjs";
+import { reconstructSolSwap, reconstructHeliusWebhookSwaps } from "../swap-reconstruction.mjs";
 
 const DASHBOARD_ORIGIN = "https://memeradar-v4.pages.dev";
 const CORS = {
@@ -354,16 +354,37 @@ async function inspectCoinIntelligence(mint, env) {
     }
   }
 
+  let webhookEventCount=0,webhookStored=0,webhookError=null;
+  try {
+    const webhookRows=await env.DB.prepare("SELECT e.signature,e.slot,e.block_time,e.observed_at,e.raw_json FROM coin_raw_webhook_mints m JOIN coin_raw_webhook_events e ON e.signature=m.signature WHERE m.mint=? AND e.event_type='SWAP' ORDER BY e.block_time DESC LIMIT 200").bind(mint).all();
+    const rawRows=webhookRows.results||[];
+    webhookEventCount=rawRows.length;
+    for(const row of rawRows) {
+      let event;
+      try { event=JSON.parse(row.raw_json); } catch { continue; }
+      const swaps=reconstructHeliusWebhookSwaps(event,mint,{observedAt:row.observed_at||observedAt});
+      for(const swap of swaps) {
+        const write=await env.DB.prepare("INSERT OR IGNORE INTO coin_trade_events(mint,signature,wallet,side,token_amount,sol_amount,slot,block_time,observed_at,source) VALUES(?,?,?,?,?,?,?,?,?,?)")
+          .bind(swap.mint,swap.signature,swap.wallet,swap.side,swap.tokenAmount,swap.solAmount,swap.slot,swap.blockTime,swap.observedAt,swap.source).run();
+        webhookStored+=Number(write.meta?.changes||0);
+      }
+    }
+  } catch(error) { webhookError=String(error?.message||error); }
   let launch=null;
   try { launch=await env.DB.prepare("SELECT signature,event_type,source,slot,observed_at FROM coin_launch_events WHERE mint=? ORDER BY observed_at DESC LIMIT 1").bind(mint).first(); } catch {}
-  const tradeRows=tradeScan.rows||[];
+  let persistedTradeRows=[];
+  try {
+    const stored=await env.DB.prepare("SELECT mint,signature,wallet,side,token_amount,sol_amount,slot,block_time,observed_at,source FROM coin_trade_events WHERE mint=? ORDER BY block_time DESC LIMIT 500").bind(mint).all();
+    persistedTradeRows=stored.results||[];
+  } catch {}
+  const tradeRows=persistedTradeRows.length?persistedTradeRows:(tradeScan.rows||[]);
   const pnlSummary=summarizeObservedPnl(tradeRows);
   const patterns=analyzeObservedTradePatterns(tradeRows,launch?Number(launch.slot):null);
   const tradeRefs=tradeRows.slice(0,20).map(x=>"signature:"+x.signature);
-  evidence.push(makeEvidence({check:"wallet-pnl",status:"UNKNOWN",source:"Solana finalized RPC / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:tradeRows.length?"Observed-window realized PnL reconstructed from a bounded pool-transaction sample; this is not a complete wallet ledger":"No reconstructable swap history was returned for the sampled pool transactions",details:{...pnlSummary,transactionsScanned:tradeScan.scanned,transactionsStored:tradeScan.stored,coverage:"bounded recent sample"}}));
-  evidence.push(makeEvidence({check:"sniper-activity",status:"UNKNOWN",source:"Solana finalized RPC / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.earlyBuyCount?"Buys were observed within the first five slots after the recorded launch/pool event; this alone does not prove automated sniping":"Launch slot or early transaction sample is incomplete",details:{launchSlot:launch?.slot??null,earlyBuyCount:patterns.earlyBuyCount,earlyBuyers:patterns.earlyBuyers}}));
-  evidence.push(makeEvidence({check:"launch-bundles",status:"UNKNOWN",source:"Solana finalized RPC / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.sameSlotBuyClusters.length?"Multiple wallets bought in the same slot; this is a same-slot cluster, not proof of a private bundle":"No same-slot multi-wallet buy cluster found in the bounded sample",details:{sameSlotBuyClusters:patterns.sameSlotBuyClusters}}));
-  evidence.push(makeEvidence({check:"wash-trading",status:"UNKNOWN",source:"Solana finalized RPC / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.rapidRoundTrips.length?"Rapid buy/sell round trips observed; these may be trading activity and are not by themselves proof of wash trading":"No rapid round trip found in the bounded sample",details:{rapidRoundTrips:patterns.rapidRoundTrips}}));
+  evidence.push(makeEvidence({check:"wallet-pnl",status:"UNKNOWN",source:"Solana finalized RPC + Helius Enhanced Webhook / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:tradeRows.length?"Observed-window realized PnL reconstructed from a bounded pool-transaction sample; this is not a complete wallet ledger":"No reconstructable swap history was returned for the sampled pool transactions",details:{...pnlSummary,transactionsScanned:tradeScan.scanned,transactionsStored:tradeScan.stored,coverage:"bounded recent sample"}}));
+  evidence.push(makeEvidence({check:"sniper-activity",status:"UNKNOWN",source:"Solana finalized RPC + Helius Enhanced Webhook / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.earlyBuyCount?"Buys were observed within the first five slots after the recorded launch/pool event; this alone does not prove automated sniping":"Launch slot or early transaction sample is incomplete",details:{launchSlot:launch?.slot??null,earlyBuyCount:patterns.earlyBuyCount,earlyBuyers:patterns.earlyBuyers}}));
+  evidence.push(makeEvidence({check:"launch-bundles",status:"UNKNOWN",source:"Solana finalized RPC + Helius Enhanced Webhook / pool transaction history",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.sameSlotBuyClusters.length?"Multiple wallets bought in the same slot; this is a same-slot cluster, not proof of a private bundle":"No same-slot multi-wallet buy cluster found in the bounded sample",details:{sameSlotBuyClusters:patterns.sameSlotBuyClusters}}));
+  evidence.push(makeEvidence({check:"wash-trading",status:"UNKNOWN",source:"Solana finalized RPC + Helius Enhanced Webhook / conservative swap reconstruction",observedAt,evidenceRef:tradeRefs.join(",")||null,reason:patterns.rapidRoundTrips.length?"Rapid buy/sell round trips observed; these may be trading activity and are not by themselves proof of wash trading":"No rapid round trip found in the bounded sample",details:{rapidRoundTrips:patterns.rapidRoundTrips}}));
   if(launch) evidence.push(makeEvidence({check:"launch-event",status:"PASS",source:"Helius Enhanced Webhook / "+String(launch.source||"program event"),observedAt:launch.observed_at,evidenceRef:"signature:"+launch.signature,reason:"On-chain token/pool lifecycle event received and persisted",confidence:0.9,details:{eventType:launch.event_type,slot:launch.slot}}));
 
   const existing = new Set(evidence.map(x=>x.check));
@@ -392,12 +413,12 @@ async function inspectCoinIntelligence(mint, env) {
   }));
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
-    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
     dexScreenerError:dexError, pairs,
     mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
     supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
     largestTokenAccounts:largest?.value || null,
-    tradeScan:{scanned:tradeScan.scanned,stored:tradeScan.stored,rows:tradeRows.length,error:tradeScan.error||null},
+    tradeScan:{scanned:tradeScan.scanned,stored:tradeScan.stored,rows:tradeRows.length,webhookEvents:webhookEventCount,webhookStored,error:tradeScan.error||webhookError||null},
     report
   };
 }
