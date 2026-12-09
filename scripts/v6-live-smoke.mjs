@@ -31,6 +31,7 @@ const [workerHealth, pagesHealth] = await Promise.all([
 for (const [label, body] of [["Worker health", workerHealth.body], ["Pages health proxy", pagesHealth.body]]) {
   requireCondition(body.service === "MEME.RADAR V6 public read API", `${label}: wrong service identity`);
   requireCondition(body.status === "ok" && body.mode === "read-only" && body.simulated === false, `${label}: unsafe or unhealthy response`);
+  requireCondition(body.dexScreener && typeof body.dexScreener.status === "string", `${label}: DexScreener provider status missing`);
 }
 add("Worker + Pages health", "both returned the read-only, non-simulated V6 service");
 
