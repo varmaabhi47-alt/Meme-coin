@@ -54,6 +54,9 @@ if (candidate) {
   ]);
   requireCondition(report.body.ok === true && report.body.report && typeof report.body.report.verdict === "string", "Pages coin intelligence: report contract missing");
   requireCondition(["HIGH_RISK", "INSUFFICIENT_EVIDENCE", "NO_CRITICAL_FLAGS"].includes(report.body.report.verdict), "Pages coin intelligence: unsupported verdict");
+  if (report.body.report.verdict === "INSUFFICIENT_EVIDENCE" && report.body.report.coverage?.passed === 0) {
+    requireCondition(report.body.report.confidence === 0, "Pages coin intelligence: unresolved-only evidence must not inflate verdict confidence");
+  }
   requireCondition(history.body.ok === true && Array.isArray(history.body.snapshots), "Pages evidence history: response contract missing");
   add("Pages coin report + evidence history", `${report.body.report.verdict}; ${history.body.count} stored snapshots for sampled mint`);
 } else {
