@@ -1,6 +1,17 @@
 name: V6 live endpoint smoke
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "functions/api/v6/**"
+      - "memeradar-v6-public/worker.js"
+      - "coin-intelligence.mjs"
+      - "security-engine.mjs"
+      - "swap-reconstruction.mjs"
+      - "scripts/v6-live-smoke.mjs"
+      - ".github/workflows/v6-live-smoke.yml"
   workflow_dispatch:
   schedule:
     - cron: "17,47 * * * *"
@@ -21,5 +32,8 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 24
+      - name: Allow production Pages deployment to settle
+        if: github.event_name == 'push'
+        run: sleep 45
       - name: Verify deployed Worker and Pages routes
         run: node scripts/v6-live-smoke.mjs
