@@ -212,3 +212,14 @@ test("low liquidity is recorded as an observation, not an arbitrary hard-coded F
   assert.equal(liquidity.details.liquidityUsd,2500);
   assert.equal(liquidity.details.interpretation,"raw_observation_only");
 });
+
+
+test("Worker root returns safe health metadata for deployment checks", async () => {
+  const response=await worker.fetch(req("/"),{});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.simulated,false);
+  assert.equal(body.mode,"read-only");
+  assert.equal(body.service,"MEME.RADAR V6 public read API");
+  assert.equal(body.rpcConfigured,false);
+});
