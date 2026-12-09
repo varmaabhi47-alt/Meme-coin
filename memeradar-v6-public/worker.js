@@ -580,7 +580,7 @@ async function runScheduledIntelligence(env) {
     console.error("Scheduled discovery failed; continuing with stored candidates",String(error?.message||error));
   }
   const cutoff=new Date(Date.now()-5*60*1000).toISOString();
-  const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 20").bind(cutoff).all();
+  const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT "+SCHEDULED_SCAN_LIMIT).bind(cutoff).all();
   const dueMints=(pending.results||[]).map(row=>String(row.mint)).filter(mint=>BASE58_MINT.test(mint));
   let batchPairs=null,batchError=null;
   if(dueMints.length) {
