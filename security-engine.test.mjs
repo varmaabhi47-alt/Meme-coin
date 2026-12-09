@@ -279,7 +279,7 @@ test('Raydium CPMM pool parser requires the canonical owner and account discrimi
   for (let i = 136; i < 168; i++) data[i] = (i % 251) + 1;
   const valid = buildRaydiumCpmmPoolEvidence({
     poolAccount: { context: { slot: 1234 }, value: { owner: RAYDIUM_CPMM_PROGRAM_ID, data: [data.toString('base64'), 'base64'] } },
-    tokenMint: '11111111111111111111111111111111', observedAt: new Date(NOW).toISOString(), now: NOW
+    tokenMint: '1'.repeat(32), observedAt: new Date(NOW).toISOString(), now: NOW
   });
   assert.equal(valid.supported, true);
   assert.ok(valid.lpMintBytesBase64);
@@ -288,7 +288,7 @@ test('Raydium CPMM pool parser requires the canonical owner and account discrimi
 
   const wrongMint = buildRaydiumCpmmPoolEvidence({
     poolAccount: { context: { slot: 1234 }, value: { owner: RAYDIUM_CPMM_PROGRAM_ID, data: [data.toString('base64'), 'base64'] } },
-    tokenMint: '22222222222222222222222222222222', observedAt: new Date(NOW).toISOString(), now: NOW
+    tokenMint: '2'.repeat(32), observedAt: new Date(NOW).toISOString(), now: NOW
   });
   assert.equal(wrongMint.supported, false);
   assert.equal(wrongMint.evidence.find(x => x.check === 'pool-program-identity').status, 'FAIL');
