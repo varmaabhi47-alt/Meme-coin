@@ -68,6 +68,7 @@ if (candidate) {
   requireCondition(report.body.ok === true && report.body.report && typeof report.body.report.verdict === "string", "Pages coin intelligence: report contract missing");
   requireCondition(typeof report.body.sourceStatus?.heliusWebhook === "string", "Pages coin intelligence: Helius webhook source status missing");
   requireCondition(typeof report.body.sourceStatus?.holderAuthorities === "string", "Pages coin intelligence: holder-authority source status missing");
+  requireCondition(typeof report.body.sourceStatus?.poolProgramIdentity === "string", "Pages coin intelligence: pool-program source status missing");
   requireCondition(Number.isFinite(report.body.tradeScan?.webhookEvents) && Number.isFinite(report.body.tradeScan?.webhookStored), "Pages coin intelligence: Helius raw-event counters missing");
   requireCondition(["HIGH_RISK", "INSUFFICIENT_EVIDENCE", "NO_CRITICAL_FLAGS"].includes(report.body.report.verdict), "Pages coin intelligence: unsupported verdict");
   if (report.body.report.verdict === "INSUFFICIENT_EVIDENCE" && report.body.report.coverage?.passed === 0) {
