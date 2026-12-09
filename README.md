@@ -112,7 +112,7 @@ This is a deployed first-stage coin-intelligence pipeline, not a completed imple
 - Complete funding-link graphs, full-history wallet PnL, robust entity clusters, definitive bundle/sniper attribution and confirmed wash-trade detection.
 - Whale exits and longitudinal liquidity behaviour.
 
-DexScreener token profiles are discovery candidates, not a canonical on-chain launch feed. The Helius launch webhook is an optional independent event source; its event decoding still needs validation against real provider samples. No unknown check is counted as a pass.
+DexScreener token profiles are discovery candidates, not a canonical on-chain launch feed. The Helius launch webhook is an optional independent event source; its event decoding still needs validation against real provider samples. Liquidity depth is retained as a raw market observation; no arbitrary hard-coded dollar floor is allowed to produce a PASS or FAIL. No unknown check is counted as a pass.
 
 ## Deployment status
 
