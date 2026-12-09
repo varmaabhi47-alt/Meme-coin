@@ -117,14 +117,14 @@ DexScreener token profiles are discovery candidates, not a canonical on-chain la
 ## Deployment status
 
 - GitHub PR #19 merged into `main` at commit `5879f1056ea9373d8be62e25581227b276e4fee2`.
-- Cloudflare Worker `memeradar-v6-public` deployed from the merged source on 2026-12-09. The latest upload includes the `WITHDRAW_LIQUIDITY` event type.
+- Cloudflare Worker `memeradar-v6-public` deployed on 2026-12-09. Its current version includes `WITHDRAW_LIQUIDITY` ingestion, fair oldest-report-first scheduling, bounded DexScreener 429 handling, and coin-first D1 dashboard summaries.
 - The Worker is bound to the existing `memeradar_portfolio` D1 database.
 - All five V6 `coin_*` tables were created and verified in D1.
 - The Worker Cron trigger is configured for every five minutes (`*/5 * * * *`).
 - Worker observability/logging is enabled.
 - No Worker integration secrets are currently bound. Therefore Helius RPC inspection and authenticated launch-webhook intake are inactive, and Telegram alerts are skipped. DexScreener discovery is independent of those secrets.
 - The GitHub Actions deployment job could not pass its Cloudflare credential check. The Worker and D1 setup were completed directly through the connected Cloudflare account instead. The GitHub deployment workflow is now manual-only until its separate repository Actions credentials are configured.
-- The deployed Worker root health route returned HTTP 200 in Cloudflare observability. The first scheduled run completed at 2026-12-09 08:10:21 UTC (Cron outcome `ok`): 24 discovery candidates, 5 evidence snapshots and 4 market snapshots were persisted; no swap or Helius launch events were available. The Cron is configured for every five minutes. This verifies the DexScreener-to-D1 scheduled path, not the missing Helius RPC or Telegram integrations. Do not describe the whole platform as fully production-verified until those live paths are exercised.
+- The Worker root health route returned HTTP 200 in Cloudflare observability. The first scheduled run completed at 2026-12-09 08:10:21 UTC (Cron outcome `ok`): 24 discovery candidates, 5 evidence snapshots and 4 market snapshots were persisted; no swap or Helius launch events were available. A later D1 snapshot at 09:17 UTC showed 30 discovery candidates, 29 with reports, 55 evidence snapshots, 0 persisted `HIGH_RISK` reports and 29 `INSUFFICIENT_EVIDENCE` reports. These are pipeline counts, not safety conclusions; missing evidence remains unresolved. The scheduler now prioritizes never-reported/oldest reports and continues scanning stored D1 candidates when discovery is rate-limited. A bounded retry is attempted only when provider backoff is at most two seconds; longer backoffs are deferred to the next Cron. The five-minute schedule remains configured. This verifies the DexScreener-to-D1 scheduled path, not the missing Helius RPC or Telegram integrations. Do not describe the whole platform as fully production-verified until those live paths are exercised.
 
 ### Optional Worker integration secrets — add later
 
