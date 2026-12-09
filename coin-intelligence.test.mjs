@@ -41,11 +41,12 @@ test("UNKNOWN raw observations do not inflate overall verdict confidence",()=>{
  assert.equal(report.coverage.passed,0);
  assert.equal(report.confidence,0);
 });
-test("overall confidence averages only resolved PASS and FAIL checks",()=>{
+test("overall confidence weights resolved evidence quality by coverage",()=>{
  const now=Date.now();
  const report=aggregateEvidence({mint:"mint",now,evidence:[
   {check:"mint-authority",status:"PASS",source:"Solana RPC",evidenceRef:"slot:1",observedAt:new Date(now).toISOString(),confidence:0.9},
   {check:"liquidity-depth",status:"UNKNOWN",source:"DexScreener",evidenceRef:"pair:pool",observedAt:new Date(now).toISOString(),confidence:0.2}
  ]});
- assert.equal(report.confidence,0.9);
+ const expected=Math.round((0.9/REQUIRED_COIN_CHECKS.length)*1000)/1000;
+ assert.equal(report.confidence,expected);
 });
