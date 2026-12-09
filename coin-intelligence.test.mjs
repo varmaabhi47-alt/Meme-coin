@@ -31,3 +31,21 @@ test("holder concentration handles integer token amounts exactly",()=>{
  const r=assessHolderConcentration([{address:"a",amount:"600"},{address:"b",amount:"100"}],"1000");
  assert.equal(r.top10Pct,70);
 });
+
+test("UNKNOWN raw observations do not inflate overall verdict confidence",()=>{
+ const now=Date.now();
+ const report=aggregateEvidence({mint:"mint",now,evidence:[
+  {check:"liquidity-depth",status:"UNKNOWN",source:"DexScreener",evidenceRef:"pair:pool",observedAt:new Date(now).toISOString(),confidence:0.85}
+ ]});
+ assert.equal(report.verdict,"INSUFFICIENT_EVIDENCE");
+ assert.equal(report.coverage.passed,0);
+ assert.equal(report.confidence,0);
+});
+test("overall confidence averages only resolved PASS and FAIL checks",()=>{
+ const now=Date.now();
+ const report=aggregateEvidence({mint:"mint",now,evidence:[
+  {check:"mint-authority",status:"PASS",source:"Solana RPC",evidenceRef:"slot:1",observedAt:new Date(now).toISOString(),confidence:0.9},
+  {check:"liquidity-depth",status:"UNKNOWN",source:"DexScreener",evidenceRef:"pair:pool",observedAt:new Date(now).toISOString(),confidence:0.2}
+ ]});
+ assert.equal(report.confidence,0.9);
+});
