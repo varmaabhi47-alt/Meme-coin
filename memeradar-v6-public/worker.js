@@ -376,9 +376,26 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
       const built = buildMintSecurityEvidence({mintAddress:mint,accountInfo:mintData,source:"Solana finalized RPC getAccountInfo",observedAt,slot:mintData.context.slot});
       evidence.push(...built.evidence);
     }
+    if (Array.isArray(largest?.value)&&largest.value.length) {
+      const addresses=largest.value.slice(0,20).map(account=>String(account?.address||"")).filter(Boolean);
+      if(addresses.length) {
+        try {
+          const ownerResponse=await rpcCall(rpcUrl,"getMultipleAccounts",[addresses,{encoding:"jsonParsed",commitment:"finalized"}]);
+          largestAuthorities=(ownerResponse?.value||[]).map((account,index)=>({
+            address:addresses[index],
+            owner:account?.data?.parsed?.info?.owner||null,
+            mint:account?.data?.parsed?.info?.mint||null,
+            amount:account?.data?.parsed?.info?.tokenAmount?.amount||null
+          })).filter(account=>account.mint===mint&&account.owner&&account.amount);
+        } catch(error) { largestAuthorityError=String(error?.message||error); }
+      }
+    }
     if (supply?.value && largest?.value) {
-      const concentration = assessHolderConcentration(largest.value, supply.value.amount);
-      evidence.push(makeEvidence({check:"holder-concentration",status:"UNKNOWN",source:"Solana finalized RPC getTokenSupply + getTokenLargestAccounts",observedAt,evidenceRef:"slot:"+(supply.context?.slot || "unknown")+":mint:"+mint,reason:"Largest token accounts observed, but account owners/LP vaults are not resolved; beneficial-owner concentration cannot yet be established",details:concentration}));
+      const concentration = assessHolderConcentration(largest.value, supply.value.amount,{authorityAccounts:largestAuthorities});
+      const reason=largestAuthorities.length
+        ? "Largest token accounts and their SPL token-account owner authorities observed; this is sampled authority concentration, not beneficial-owner identity or LP-vault attribution"
+        : "Largest token accounts observed, but token-account owner authorities could not be resolved; beneficial-owner concentration remains unknown";
+      evidence.push(makeEvidence({check:"holder-concentration",status:"UNKNOWN",source:"Solana finalized RPC getTokenSupply + getTokenLargestAccounts + getMultipleAccounts",observedAt,evidenceRef:"slot:"+(supply.context?.slot || "unknown")+":mint:"+mint,reason,details:{...concentration,ownerResolutionError:largestAuthorityError}}));
     }
     if(pairs.length) {
       const best=[...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
@@ -446,7 +463,7 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
   }));
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
-    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError&&!dexError.includes("no matching Solana pair")?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError&&!dexError.includes("no matching Solana pair")?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",holderAuthorities:largestAuthorities.length?"PARTIAL":largest?"UNRESOLVED":rpcUrl?"ERROR":"NOT_CONFIGURED",heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
     dexScreenerError:dexError, pairs,
     mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
     supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
