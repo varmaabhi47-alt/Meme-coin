@@ -207,6 +207,31 @@ async function upstreamJson(url, init = {}) {
   throw new Error(`upstream_http_429_retries_exhausted:${new URL(url).pathname}`);
 }
 
+async function getDexScreenerCooldown(env) {
+  try {
+    const row=await env.DB.prepare("SELECT cooldown_until FROM coin_provider_state WHERE provider=?").bind("dexscreener").first();
+    const until=Date.parse(row?.cooldown_until||"");
+    return Number.isFinite(until)&&until>Date.now()?new Date(until).toISOString():null;
+  } catch { return null; }
+}
+async function setDexScreenerState(env,{status,error=null,cooldownUntil=null}) {
+  try {
+    await env.DB.prepare(`INSERT INTO coin_provider_state(provider,cooldown_until,last_status,last_error,updated_at)
+      VALUES('dexscreener',?,?,?,?) ON CONFLICT(provider) DO UPDATE SET
+      cooldown_until=excluded.cooldown_until,last_status=excluded.last_status,
+      last_error=excluded.last_error,updated_at=excluded.updated_at`)
+      .bind(cooldownUntil,status,error?String(error).slice(0,500):null,new Date().toISOString()).run();
+  } catch (writeError) {
+    console.error("DexScreener provider-state persistence failed",String(writeError?.message||writeError));
+  }
+}
+function dexScreenerCooldownFromError(error) {
+  const message=String(error?.message||error);
+  if(!/429/.test(message))return null;
+  const retry=Number(message.match(/retry_after_(\d+)s/)?.[1]||0);
+  const delay=Math.min(60*60*1000,Math.max(10*60*1000,retry*1000));
+  return new Date(Date.now()+delay).toISOString();
+}
 async function discoverLatestSolanaTokens() {
   const payload = await upstreamJson("https://api.dexscreener.com/token-profiles/latest/v1");
   const rows = Array.isArray(payload) ? payload : [];
@@ -660,26 +685,46 @@ async function pruneHistory(env) {
 async function runScheduledIntelligence(env) {
   const observedAt=new Date().toISOString();
   let discoveredProfiles=0;
-  // Discovery is an optional upstream source. A transient DexScreener 429
-  // must not prevent already-known D1 candidates from receiving their due scan.
-  try {
-    const profiles=await discoverLatestSolanaTokens();
-    discoveredProfiles=profiles.length;
-    await persistDiscoveredProfiles(env,profiles,observedAt);
-  } catch(error) {
-    console.error("Scheduled discovery failed; continuing with stored candidates",String(error?.message||error));
+  // Persist a provider-level circuit breaker: repeated Cron runs must not
+  // hammer DexScreener while its Retry-After window is active.
+  let dexCooldownUntil=await getDexScreenerCooldown(env);
+  let discoveryStatus="not_attempted";
+  if(dexCooldownUntil) {
+    discoveryStatus="cooldown";
+  } else {
+    try {
+      const profiles=await discoverLatestSolanaTokens();
+      discoveredProfiles=profiles.length;
+      await persistDiscoveredProfiles(env,profiles,observedAt);
+      await setDexScreenerState(env,{status:"ok"});
+      discoveryStatus="ok";
+    } catch(error) {
+      discoveryStatus="error";
+      dexCooldownUntil=dexScreenerCooldownFromError(error);
+      await setDexScreenerState(env,{status:"error",error,cooldownUntil:dexCooldownUntil});
+      console.error("Scheduled discovery failed; continuing with stored candidates",String(error?.message||error));
+    }
   }
   const cutoff=new Date(Date.now()-5*60*1000).toISOString();
   const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT "+SCHEDULED_SCAN_LIMIT).bind(cutoff).all();
   const dueMints=(pending.results||[]).map(row=>String(row.mint)).filter(mint=>BASE58_MINT.test(mint));
   let batchPairs=null,batchError=null;
   if(dueMints.length) {
-    try {
-      // DexScreener documents up to 30 comma-separated token addresses per request.
-      // Keep this batch at 20 so optional RPC work remains bounded as the candidate set grows.
-      const payload=await upstreamJson("https://api.dexscreener.com/tokens/v1/solana/"+dueMints.join(","));
-      batchPairs=Array.isArray(payload)?payload:Array.isArray(payload?.pairs)?payload.pairs:[];
-    } catch(error) { batchError=String(error?.message||error); }
+    if(dexCooldownUntil&&Date.parse(dexCooldownUntil)>Date.now()) {
+      batchError="dexscreener_cooldown_until_"+dexCooldownUntil;
+    } else {
+      try {
+        // DexScreener documents up to 30 comma-separated token addresses per request.
+        // Keep this batch at 20 so optional RPC work remains bounded as the candidate set grows.
+        const payload=await upstreamJson("https://api.dexscreener.com/tokens/v1/solana/"+dueMints.join(","));
+        batchPairs=Array.isArray(payload)?payload:Array.isArray(payload?.pairs)?payload.pairs:[];
+        await setDexScreenerState(env,{status:"ok"});
+      } catch(error) {
+        batchError=String(error?.message||error);
+        dexCooldownUntil=dexScreenerCooldownFromError(error);
+        await setDexScreenerState(env,{status:"error",error,cooldownUntil:dexCooldownUntil});
+      }
+    }
   }
   let completed=0,failed=0;
   for(const row of pending.results||[]) {
@@ -698,8 +743,8 @@ async function runScheduledIntelligence(env) {
   try { prunedRows=await pruneHistory(env); }
   catch(error) { console.error("Scheduled history retention cleanup failed",String(error?.message||error)); }
   console.log("Scheduled V6 coin batch",JSON.stringify({
-    discoveredProfiles,dueMints:dueMints.length,marketPairs:Array.isArray(batchPairs)?batchPairs.length:null,
-    batchError,completed,failed,prunedRows,historyRetentionDays:30,launchRetentionDays:180,scanLimit:SCHEDULED_SCAN_LIMIT
+    discoveredProfiles,discoveryStatus,dueMints:dueMints.length,marketPairs:Array.isArray(batchPairs)?batchPairs.length:null,
+    batchError,dexCooldownUntil,completed,failed,prunedRows,historyRetentionDays:30,launchRetentionDays:180,scanLimit:SCHEDULED_SCAN_LIMIT
   }));
 }
 
@@ -731,18 +776,24 @@ export default {
     });
     if (url.pathname === "/discover") {
       try {
-        const observedAt=new Date().toISOString();
-        const profiles=await discoverLatestSolanaTokens();
-        const launchRows=await env.DB.prepare("SELECT mint,source,event_type,signature,slot,observed_at FROM coin_launch_events WHERE observed_at>=? ORDER BY observed_at DESC LIMIT 100").bind(new Date(Date.now()-24*60*60*1000).toISOString()).all();
-        const byMint=new Map(profiles.map(x=>[x.mint,{...x,sources:[x.source]}]));
+        const [candidateRows,launchRows]=await Promise.all([
+          env.DB.prepare("SELECT mint,source,last_seen_at,profile_json FROM coin_discovery_events ORDER BY last_seen_at DESC,mint ASC LIMIT 150").all(),
+          env.DB.prepare("SELECT mint,source,event_type,signature,slot,observed_at FROM coin_launch_events WHERE observed_at>=? ORDER BY observed_at DESC LIMIT 100").bind(new Date(Date.now()-24*60*60*1000).toISOString()).all()
+        ]);
+        const byMint=new Map();
+        for(const row of candidateRows.results||[]) {
+          let profile={};try{profile=JSON.parse(row.profile_json||"{}");}catch{}
+          const source=row.source||profile.source||"Cloudflare D1";
+          byMint.set(row.mint,{...profile,mint:row.mint,chainId:"solana",source,sources:[source],lastSeenAt:row.last_seen_at});
+        }
         for(const event of launchRows.results||[]) {
           const prior=byMint.get(event.mint)||{mint:event.mint,chainId:"solana",source:"Helius Enhanced Webhook",sources:[]};
           if(!prior.sources.includes("Helius Enhanced Webhook"))prior.sources.push("Helius Enhanced Webhook");
           prior.launchEvent={type:event.event_type,signature:event.signature,slot:event.slot,observedAt:event.observed_at};
           byMint.set(event.mint,prior);
         }
-        return json({ok:true,simulated:false,sources:["DexScreener token profiles","Helius Enhanced launch/pool events"],observedAt,tokens:[...byMint.values()].slice(0,150)});
-      } catch (error) { return json({ok:false,simulated:false,error:"coin_discovery_failed",detail:String(error?.message||error)},502); }
+        return json({ok:true,simulated:false,source:"Cloudflare D1 / scheduled provider ingestion",sources:["DexScreener token profiles (scheduled)","Helius Enhanced launch/pool events"],observedAt:new Date().toISOString(),tokens:[...byMint.values()].slice(0,150)});
+      } catch (error) { return json({ok:false,simulated:false,error:"coin_discovery_failed",detail:String(error?.message||error)},503); }
     }
     if (url.pathname === "/coin-intelligence") {
       if(!consumeTokenSecurityBudget(request,3)) return json({ok:false,error:"coin_intelligence_rate_limited",retryAfterSeconds:60,report:aggregateEvidence({mint:null,evidence:[],requiredChecks:REQUIRED_COIN_CHECKS})},429);
