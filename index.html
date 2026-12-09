@@ -3050,6 +3050,20 @@ main();
         document.getElementById('new-distinct-mints').textContent=Number(data.distinctMints15m||0).toLocaleString();
         document.getElementById('new-fresh-gates').textContent=Number(data.freshPassingGates||0).toLocaleString();
         document.getElementById('new-wallet-detail').textContent='WATCH '+Number(wc.WATCH||0)+' · MUTED '+Number(wc.MUTED||0)+' · Updated '+new Date(Number(data.observedAt)).toLocaleString()+' · Supporting evidence only.';
+        try {
+          const healthResponse=await fetch('/api/v6/health',{cache:'no-store'});
+          const health=await healthResponse.json();
+          if(healthResponse.ok&&health.service){
+            const configured=[];
+            const pending=[];
+            if(health.rpcConfigured)configured.push('Helius RPC');else pending.push('Helius RPC');
+            if(health.launchWebhookConfigured)configured.push('launch webhook');else pending.push('launch webhook');
+            if(health.telegramConfigured)configured.push('Telegram');else pending.push('Telegram');
+            document.getElementById('new-health-label').textContent=pending.length?'API ONLINE · PARTIAL':'API ONLINE';
+            document.getElementById('new-health-dot').style.background=pending.length?'#fbbf24':'#65e4c5';
+            document.getElementById('new-api-detail').textContent='D1 API online. Configured: '+(configured.join(', ')||'none')+'. Pending: '+(pending.join(', ')||'none')+'. Missing integrations do not count as successful evidence.';
+          }
+        } catch {}
       } catch (error) {
         stateEl.textContent = 'API ERROR';
         stateEl.className = 'mt-2 text-sm font-bold font-mono text-rose-300';
@@ -3069,14 +3083,14 @@ main();
     async function loadV6Discovery() {
       const el=document.getElementById('v6-discovery-results');
       if(!el)return;
-      el.textContent='Loading DexScreener profiles and Helius on-chain launch events…';
+      el.textContent='Loading latest DexScreener profiles and any received Helius launch events…';
       try{
         const response=await fetch('/api/v6/discover',{cache:'no-store'});
         const data=await response.json();
         if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
         el.replaceChildren();
         const heading=document.createElement('p');heading.className='text-xs mi-muted mb-2';
-        heading.textContent='DexScreener + Helius event candidates · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
+        heading.textContent='Solana discovery candidates · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
         data.tokens.forEach(token=>{
           const row=document.createElement('div');row.className='mi-check';
           const left=document.createElement('div');left.className='min-w-0';
