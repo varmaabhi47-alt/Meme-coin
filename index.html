@@ -3153,8 +3153,8 @@ try {
           reportEl.append(el);
         };
         card('Final intelligence verdict',report.verdict||'INSUFFICIENT_EVIDENCE',report.verdictMeaning||'No complete verdict was produced.');
-        card('Evidence coverage',String(report.coverage?.passed||0)+' passed · '+String(report.coverage?.failed||0)+' failed · '+String(report.coverage?.unresolved||0)+' unresolved','Coverage ratio: '+String(report.coverage?.ratio??0)+' · Confidence: '+String(report.confidence??0));
-        card('Data sources','DexScreener: '+data.sourceStatus?.dexScreener+' · Solana RPC: '+data.sourceStatus?.solanaRpc,'Observed: '+(data.observedAt||'unknown')+' · Simulated: no');
+        card('Evidence coverage',String(report.coverage?.passed||0)+' passed · '+String(report.coverage?.failed||0)+' failed · '+String(report.coverage?.unresolved||0)+' unresolved','Coverage ratio: '+String(report.coverage?.ratio??0)+' · Coverage-weighted confidence: '+String(report.confidence??0));
+        card('Data sources','DexScreener: '+data.sourceStatus?.dexScreener+' · Solana RPC: '+data.sourceStatus?.solanaRpc+' · Helius SWAP webhook: '+(data.sourceStatus?.heliusWebhook||'UNKNOWN'),'Trade history: '+(data.sourceStatus?.tradeHistory||'UNKNOWN')+' · Observed: '+(data.observedAt||'unknown')+' · Simulated: no');
         const evidence=document.createElement('div');evidence.className='mi-report-card';
         const title=document.createElement('div');title.className='mi-kicker mb-2';title.textContent='Auditable evidence ledger';evidence.append(title);
         (report.evidence||[]).forEach(item=>{
