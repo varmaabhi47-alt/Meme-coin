@@ -319,7 +319,7 @@ test("dashboard API exposes real D1 coin discovery and evidence coverage summari
         if (sql.includes("curated_smart_wallets")) return { results: [] };
         if (sql.includes("coin_market_snapshots")) return { results: [{
           mint: MINT, source: "DexScreener token profiles", last_seen_at: "2026-12-09T00:00:00.000Z",
-          last_report_at: "2026-12-09T00:01:00.000Z", last_verdict: "HIGH_RISK",
+          last_report_at: "2026-12-09T00:01:00.000Z", market_observed_at: "2026-12-09T00:00:30.000Z", last_verdict: "HIGH_RISK",
           last_evidence_json: JSON.stringify(sampleReport), liquidity_usd: 12000, volume_1h_usd: 4500
         }] };
         return { results: [] };
@@ -342,6 +342,7 @@ test("dashboard API exposes real D1 coin discovery and evidence coverage summari
   assert.equal(body.coinIntelligence.insufficientEvidenceCandidates, 8);
   assert.equal(body.coinIntelligence.latestCandidates[0].coverage.unresolved, 15);
   assert.equal(body.coinIntelligence.latestCandidates[0].liquidityUsd, 12000);
+  assert.equal(body.coinIntelligence.latestCandidates[0].marketObservedAt, "2026-12-09T00:00:30.000Z");
 });
 
 test("coin intelligence consumes raw Helius webhook events and reconstructs conservative trade evidence", async t => {
