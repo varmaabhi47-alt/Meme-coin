@@ -569,10 +569,12 @@ async function persistScheduledReport(env, report, sourceStatus, observedAt, pai
 
 async function runScheduledIntelligence(env) {
   const observedAt=new Date().toISOString();
+  let discoveredProfiles=0;
   // Discovery is an optional upstream source. A transient DexScreener 429
   // must not prevent already-known D1 candidates from receiving their due scan.
   try {
     const profiles=await discoverLatestSolanaTokens();
+    discoveredProfiles=profiles.length;
     await persistDiscoveredProfiles(env,profiles,observedAt);
   } catch(error) {
     console.error("Scheduled discovery failed; continuing with stored candidates",String(error?.message||error));
@@ -589,16 +591,23 @@ async function runScheduledIntelligence(env) {
       batchPairs=Array.isArray(payload)?payload:Array.isArray(payload?.pairs)?payload.pairs:[];
     } catch(error) { batchError=String(error?.message||error); }
   }
+  let completed=0,failed=0;
   for(const row of pending.results||[]) {
     try {
       const mint=String(row.mint);
       const selectedPairs=Array.isArray(batchPairs)?batchPairs.filter(pair=>String(pair?.chainId||"").toLowerCase()==="solana"&&(String(pair?.baseToken?.address||"")===mint||String(pair?.quoteToken?.address||"")===mint)):[];
       const data=await inspectCoinIntelligence(mint,env,{preloadedPairs:selectedPairs,batchError});
       await persistScheduledReport(env,data.report,data.sourceStatus,data.observedAt,data.pairs);
+      completed++;
     } catch(error) {
+      failed++;
       console.error("Scheduled coin inspection failed",String(row.mint),String(error?.message||error));
     }
   }
+  console.log("Scheduled V6 coin batch",JSON.stringify({
+    discoveredProfiles,dueMints:dueMints.length,marketPairs:Array.isArray(batchPairs)?batchPairs.length:null,
+    batchError,completed,failed,scanLimit:SCHEDULED_SCAN_LIMIT
+  }));
 }
 
 export default {
