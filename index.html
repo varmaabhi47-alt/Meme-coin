@@ -739,8 +739,9 @@ node meme-radar-autobot-24-7.mjs
     <!-- ====================================================================== -->
     <section id="view-v6"><div class="mi-wrap pt-8 pb-12 space-y-7">
 <div class="grid lg:grid-cols-12 gap-6 items-end"><div class="lg:col-span-7 space-y-4"><div class="mi-kicker">Independent on-chain verification</div><h1 class="mi-hero-title text-5xl font-extrabold tracking-tight text-white leading-tight">Know what a coin<br><span style="color:#65e4c5">is hiding.</span></h1><p class="mi-muted text-sm leading-6 max-w-2xl">Inspect token controls, liquidity protection, holder risk, creator behaviour and trading integrity. Every result is tied to evidence. Missing data stays UNKNOWN.</p></div><div class="lg:col-span-5 mi-panel p-5"><div class="mi-kicker">Platform connection</div><div id="new-api-state" class="text-lg text-amber-300 font-bold mt-2">CHECKING</div><p id="new-api-detail" class="text-xs mi-muted mt-2 leading-5">Connecting to read-only intelligence services. Platform connectivity is not a token safety verdict.</p></div></div>
+<div class="mi-panel p-5 sm:p-6 space-y-4"><div class="flex flex-wrap items-center justify-between gap-2"><div><div class="mi-kicker">Live coin pipeline · Cloudflare D1</div><h2 class="text-lg font-bold text-white mt-1">Discovery & evidence monitor</h2><p class="text-xs mi-muted mt-1">DexScreener profile candidates, not canonical launches. A risk verdict requires evidence; missing checks remain unresolved.</p></div><span class="mi-chip">LIVE · READ ONLY</span></div><div class="grid grid-cols-2 xl:grid-cols-4 gap-3"><div class="mi-report-card"><div class="mi-kicker">Discovered candidates</div><div id="new-coin-candidates" class="text-2xl text-white font-bold mt-2">—</div></div><div class="mi-report-card"><div class="mi-kicker">Candidates reported</div><div id="new-coin-reported" class="text-2xl text-white font-bold mt-2">—</div></div><div class="mi-report-card"><div class="mi-kicker">Evidence-backed high risk</div><div id="new-coin-high-risk" class="text-2xl text-white font-bold mt-2">—</div></div><div class="mi-report-card"><div class="mi-kicker">Insufficient evidence</div><div id="new-coin-unresolved" class="text-2xl text-white font-bold mt-2">—</div></div></div><div><div class="mi-kicker mb-2">Latest stored coin reports</div><div id="new-latest-coins" class="mi-report-card text-xs mi-muted">Waiting for D1 coin summary…</div></div></div>
 <div id="coin-check" class="mi-panel p-5 sm:p-7 space-y-4"><div class="flex flex-wrap justify-between gap-3"><div><div class="mi-kicker">Start an investigation</div><h2 class="text-xl font-bold text-white mt-1">Verify a Solana token</h2><p class="text-xs mi-muted mt-1">Paste the mint address. No wallet connection required.</p></div><span class="mi-chip">SOLANA MAINNET</span></div><form onsubmit="lookupV6Mint(event)" class="grid sm:grid-cols-[1fr_auto] gap-2"><input id="v6-mint-input" class="mi-input" autocomplete="off" spellcheck="false" placeholder="Paste token mint address…"><button class="mi-button" type="submit">Run verification →</button></form><div class="flex flex-wrap gap-2"><button type="button" class="mi-nav border border-slate-700" onclick="loadV6Discovery()">Discover latest Solana coins</button></div><div id="v6-discovery-results" class="mi-report-card text-xs mi-muted">Discovery has not been queried yet.</div><div class="flex flex-wrap gap-2"><span class="mi-chip">Mint & freeze authority</span><span class="mi-chip">Token extensions</span><span class="mi-chip">LP control</span><span class="mi-chip">Holder concentration</span><span class="mi-chip">Sellability</span><span class="mi-chip">Creator history</span></div></div>
-<div class="mi-panel p-5 sm:p-7 space-y-4"><div class="flex flex-wrap justify-between gap-2"><div><div class="mi-kicker">Investigation report</div><h2 class="text-lg font-bold text-white mt-1">Evidence report</h2></div><span class="mi-chip">VERDICT: UNKNOWN UNTIL PROVEN</span></div><p class="text-sm mi-muted leading-6">Submit a mint address to inspect currently available evidence. The live endpoint presently covers finalized mint-account controls only. LP control, holder distribution, sellability and creator history are not yet covered by the full verification API.</p><div id="v6-report-content" class="space-y-3"><div class="mi-report-card text-xs mi-muted">No token inspected yet. Results will appear here.</div></div></div>
+<div class="mi-panel p-5 sm:p-7 space-y-4"><div class="flex flex-wrap justify-between gap-2"><div><div class="mi-kicker">Investigation report</div><h2 class="text-lg font-bold text-white mt-1">Evidence report</h2></div><span class="mi-chip">VERDICT: UNKNOWN UNTIL PROVEN</span></div><p class="text-sm mi-muted leading-6">Submit a mint address to inspect available evidence. Reports combine DexScreener market observations with finalized Solana RPC checks when an RPC is configured. LP control, owner-resolved holder distribution, sellability and creator history remain UNKNOWN until independently verified.</p><div id="v6-report-content" class="space-y-3"><div class="mi-report-card text-xs mi-muted">No token inspected yet. Results will appear here.</div></div></div>
 <div id="security-method" class="space-y-3"><div><div class="mi-kicker">What we investigate</div><h2 class="text-2xl font-bold text-white mt-1">Security, not hype.</h2></div><div class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
 <article class="mi-panel p-5"><h3 class="text-sm font-bold text-white">01 · Token control</h3><p class="text-xs mi-muted mt-2 leading-5">Mint authority, freeze authority and Token-2022 extensions, anchored to finalized Solana RPC observations.</p><span class="mi-chip mt-4">PARTIAL LIVE COVERAGE</span></article>
 <article class="mi-panel p-5"><h3 class="text-sm font-bold text-white">02 · Liquidity & LP control</h3><p class="text-xs mi-muted mt-2 leading-5">Pool ownership, LP custody, lock state and withdrawal semantics. Current Raydium research is bounded, not a complete safety proof.</p><span class="mi-chip mt-4">IN DEVELOPMENT · UNKNOWN</span></article>
@@ -3050,6 +3051,450 @@ main();
         document.getElementById('new-distinct-mints').textContent=Number(data.distinctMints15m||0).toLocaleString();
         document.getElementById('new-fresh-gates').textContent=Number(data.freshPassingGates||0).toLocaleString();
         document.getElementById('new-wallet-detail').textContent='WATCH '+Number(wc.WATCH||0)+' · MUTED '+Number(wc.MUTED||0)+' · Updated '+new Date(Number(data.observedAt)).toLocaleString()+' · Supporting evidence only.';
+        const ci=data.coinIntelligence||{};
+        document.getElementById('new-coin-candidates').textContent=Number(ci.discoveredCandidates||0).toLocaleString();
+        document.getElementById('new-coin-reported').textContent=Number(ci.reportedCandidates||0).toLocaleString();
+        document.getElementById('new-coin-high-risk').textContent=Number(ci.highRiskCandidates||0).toLocaleString();
+        document.getElementById('new-coin-unresolved').textContent=Number(ci.insufficientEvidenceCandidates||0).toLocaleString();
+        const latest=document.getElementById('new-latest-coins');
+        if(latest){
+          latest.replaceChildren();
+          const items=Array.isArray(ci.latestCandidates)?ci.latestCandidates:[];
+          if(!items.length)latest.textContent='No stored coin candidates are available yet.';
+          items.forEach(item=>{
+            const row=document.createElement('div');row.className='mi-check';
+            const details=document.createElement('div');details.className='min-w-0';
+            const mint=document.createElement('div');mint.className='text-xs font-semibold text-white break-all';mint.textContent=item.mint||'Unknown mint';
+            const meta=document.createElement('div');meta.className='text-[10px] mi-muted mt-1';
+            const liquidity=item.liquidityUsd==null?'liquidity n/a':'liquidity 
+          const healthResponse=await fetch('/api/v6/health',{cache:'no-store'});
+          const health=await healthResponse.json();
+          if(healthResponse.ok&&health.service){
+            const configured=[];
+            const pending=[];
+            if(health.rpcConfigured)configured.push('Helius RPC');else pending.push('Helius RPC');
+            if(health.launchWebhookConfigured)configured.push('launch webhook');else pending.push('launch webhook');
+            if(health.telegramConfigured)configured.push('Telegram');else pending.push('Telegram');
+            document.getElementById('new-health-label').textContent=pending.length?'API ONLINE · PARTIAL':'API ONLINE';
+            document.getElementById('new-health-dot').style.background=pending.length?'#fbbf24':'#65e4c5';
+            document.getElementById('new-api-detail').textContent='D1 API online. Configured: '+(configured.join(', ')||'none')+'. Pending: '+(pending.join(', ')||'none')+'. Missing integrations do not count as successful evidence.';
+          }
+        } catch {}
+      } catch (error) {
+        stateEl.textContent = 'API ERROR';
+        stateEl.className = 'mt-2 text-sm font-bold font-mono text-rose-300';
+        const hudHealth = document.getElementById('hud-health-text');
+        const hudDot = document.getElementById('hud-health-dot');
+        if (hudHealth) hudHealth.textContent = 'API ERROR';
+        if (hudDot) hudDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-400';
+        document.getElementById('v6-last-updated').textContent = String(error.message || error).slice(0, 140);
+        document.getElementById('new-health-label').textContent='API ERROR';
+        document.getElementById('new-health-dot').style.background='#fb7185';
+        document.getElementById('new-api-state').textContent='UNAVAILABLE';
+        document.getElementById('new-api-state').className='text-lg text-rose-300 font-bold mt-2';
+        document.getElementById('new-api-detail').textContent='Live endpoint unavailable: '+String(error.message||error).slice(0,120)+'. Missing data is not treated as safe.';
+        document.getElementById('new-wallet-detail').textContent='Wallet intelligence unavailable. No values have been inferred or substituted.';
+      }
+    }
+    async function loadV6Discovery() {
+      const el=document.getElementById('v6-discovery-results');
+      if(!el)return;
+      el.textContent='Loading latest DexScreener profiles and any received Helius launch events…';
+      try{
+        const response=await fetch('/api/v6/discover',{cache:'no-store'});
+        const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
+        el.replaceChildren();
+        const heading=document.createElement('p');heading.className='text-xs mi-muted mb-2';
+        heading.textContent='Solana discovery candidates · '+data.tokens.length+' Solana entries · '+data.observedAt;el.append(heading);
+        data.tokens.forEach(token=>{
+          const row=document.createElement('div');row.className='mi-check';
+          const left=document.createElement('div');left.className='min-w-0';
+          const name=document.createElement('div');name.className='text-xs font-semibold text-white break-all';name.textContent=token.mint;
+          const sub=document.createElement('div');sub.className='text-[10px] mi-muted';sub.textContent=(Array.isArray(token.sources)?token.sources.join(' + '):token.source||'Discovery candidate')+' · click to investigate';
+          left.append(name,sub);
+          const button=document.createElement('button');button.className='mi-nav border border-slate-700';button.textContent='Verify';
+          button.addEventListener('click',()=>{document.getElementById('v6-mint-input').value=token.mint;lookupV6Mint();});
+          row.append(left,button);el.append(row);
+        });
+        if(!data.tokens.length)el.textContent='No latest Solana token profiles were returned by DexScreener.';
+      }catch(error){el.textContent='DISCOVERY UNAVAILABLE: '+String(error.message||error)+' · No candidates were invented.';}
+    }
+
+    async function lookupV6Mint(event) {
+      if(event)event.preventDefault();
+      const input=document.getElementById('v6-mint-input');
+      const mint=input.value.trim();
+      const resultEl=document.getElementById('v6-mint-result');
+      const reportEl=document.getElementById('v6-report-content');
+      if(!mint){resultEl.textContent='Enter a mint address first.';return;}
+      resultEl.textContent='Collecting DexScreener market observations and finalized Solana RPC evidence…';
+      reportEl.replaceChildren();
+      try{
+        const response=await fetch('/api/v6/coin-intelligence?mint='+encodeURIComponent(mint),{cache:'no-store'});
+        const data=await response.json();
+        if(!response.ok||!data.ok)throw new Error(data.detail||data.error||('HTTP '+response.status));
+        const report=data.report||{};
+        const card=(title,value,detail)=>{
+          const el=document.createElement('div');el.className='mi-report-card';
+          const h=document.createElement('div');h.className='mi-kicker';h.textContent=title;
+          const v=document.createElement('div');v.className='text-base font-bold text-white mt-2';v.textContent=value;
+          el.append(h,v);
+          if(detail){const p=document.createElement('p');p.className='text-xs mi-muted mt-2 leading-5';p.textContent=detail;el.append(p);}
+          reportEl.append(el);
+        };
+        card('Final intelligence verdict',report.verdict||'INSUFFICIENT_EVIDENCE',report.verdictMeaning||'No complete verdict was produced.');
+        card('Evidence coverage',String(report.coverage?.passed||0)+' passed · '+String(report.coverage?.failed||0)+' failed · '+String(report.coverage?.unresolved||0)+' unresolved','Coverage ratio: '+String(report.coverage?.ratio??0)+' · Confidence: '+String(report.confidence??0));
+        card('Data sources','DexScreener: '+data.sourceStatus?.dexScreener+' · Solana RPC: '+data.sourceStatus?.solanaRpc,'Observed: '+(data.observedAt||'unknown')+' · Simulated: no');
+        const evidence=document.createElement('div');evidence.className='mi-report-card';
+        const title=document.createElement('div');title.className='mi-kicker mb-2';title.textContent='Auditable evidence ledger';evidence.append(title);
+        (report.evidence||[]).forEach(item=>{
+          const row=document.createElement('div');row.className='mi-check';
+          const left=document.createElement('div');left.className='min-w-0';
+          const name=document.createElement('div');name.className='text-xs text-slate-200';name.textContent=item.check;
+          const why=document.createElement('div');why.className='text-[10px] mi-muted mt-1 break-words';why.textContent=(item.reason||'')+(item.source?' · '+item.source:'')+(item.evidenceRef?' · '+item.evidenceRef:'');
+          left.append(name,why);
+          const status=document.createElement('span');status.className='font-mono text-[10px] font-bold';status.textContent=item.status;
+          status.style.color=item.status==='PASS'?'#65e4c5':item.status==='FAIL'?'#fb7185':'#fbbf24';
+          row.append(left,status);evidence.append(row);
+        });
+        reportEl.append(evidence);
+        const raw=document.createElement('details');raw.className='mi-report-card';
+        const summary=document.createElement('summary');summary.className='text-xs font-semibold cursor-pointer';summary.textContent='Raw report JSON (copyable audit record)';
+        const pre=document.createElement('pre');pre.className='text-[10px] mi-muted whitespace-pre-wrap break-all mt-3';pre.textContent=JSON.stringify(report,null,2);
+        raw.append(summary,pre);reportEl.append(raw);
+        try{
+          const historyResponse=await fetch('/api/v6/evidence?mint='+encodeURIComponent(mint),{cache:'no-store'});
+          const history=await historyResponse.json();
+          if(historyResponse.ok&&history.ok){
+            const historyCard=document.createElement('div');historyCard.className='mi-report-card';
+            const historyTitle=document.createElement('div');historyTitle.className='mi-kicker mb-2';historyTitle.textContent='Stored evidence history · '+history.count+' snapshots';historyCard.append(historyTitle);
+            (history.snapshots||[]).slice(0,10).forEach(snapshot=>{
+              const line=document.createElement('div');line.className='mi-check';
+              const label=document.createElement('span');label.className='text-xs text-slate-200';label.textContent=snapshot.verdict+' · '+snapshot.observedAt;
+              const count=document.createElement('span');count.className='text-[10px] mi-muted';count.textContent=String(snapshot.evidence?.coverage?.passed||0)+' pass / '+String(snapshot.evidence?.coverage?.unresolved||0)+' unresolved';
+              line.append(label,count);historyCard.append(line);
+            });
+            reportEl.append(historyCard);
+          }
+        }catch{}
+        resultEl.textContent='MINT: '+mint+'\nVERDICT: '+report.verdict+'\nCOVERAGE: '+JSON.stringify(report.coverage)+'\nOBSERVED: '+data.observedAt+'\nSOURCE STATUS: '+JSON.stringify(data.sourceStatus);
+      }catch(error){
+        const message='LIVE LOOKUP FAILED: '+String(error.message||error);
+        resultEl.textContent=message;
+        const failure=document.createElement('div');failure.className='mi-report-card text-sm text-rose-300';failure.textContent=message+' · No safety verdict was produced.';reportEl.append(failure);
+      }
+    }
+    setInterval(() => { if (state.activeTab === 'v6') loadV6Dashboard(); }, 60000);
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['radar', 'autotrader', 'ledger', 'bot', 'telemetry', 'research', 'v6'].forEach(t => {
+        const v = document.getElementById(`view-${t}`);
+        const b = document.getElementById(`tab-btn-${t}`);
+        if (t === tab) {
+          v.classList.remove('hidden');
+          b.classList.add('border-emerald-400', 'text-emerald-400', 'font-semibold');
+          b.classList.remove('border-transparent', 'text-slate-400', 'font-medium');
+        } else {
+          v.classList.add('hidden');
+          b.classList.remove('border-emerald-400', 'text-emerald-400', 'font-semibold');
+          b.classList.add('border-transparent', 'text-slate-400', 'font-medium');
+        }
+      });
+      if (tab === 'bot') renderBotGenerator();
+      if (tab === 'autotrader') renderAutoTraderView();
+      if (tab === 'ledger') renderLedger();
+      if (tab === 'telemetry') loadV5ApiHealth();
+      if (tab === 'v6') loadV6Dashboard();
+    }
+
+    function selectFeed(feed) {
+      state.feed = feed;
+      document.querySelectorAll('.feed-btn').forEach(b => {
+        const active = b.dataset.feed === feed;
+        b.className = active
+          ? 'feed-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 transition'
+          : 'feed-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-term-bg text-slate-400 border border-term-border hover:text-white transition';
+      });
+      renderBotGenerator();
+      if (feed === 'search') {
+        document.getElementById('radar-search-input').focus();
+        if (state.searchQuery) pollAndExecuteCycle();
+      } else {
+        pollAndExecuteCycle();
+      }
+    }
+
+    function selectChain(chain) {
+      state.chain = chain;
+      document.querySelectorAll('.chain-btn').forEach(b => {
+        const active = b.dataset.chain === chain;
+        b.className = active
+          ? 'chain-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/40 transition'
+          : 'chain-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-term-bg text-slate-400 border border-term-border hover:text-white transition';
+      });
+      renderBotGenerator();
+      pollAndExecuteCycle();
+    }
+
+    function handleSearchSubmit(e) {
+      e.preventDefault();
+      const q = document.getElementById('radar-search-input').value.trim();
+      if (!q) return;
+      state.searchQuery = q;
+      selectFeed('search');
+    }
+
+    function toggleSort(col) {
+      if (state.sortCol === col) state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+      else { state.sortCol = col; state.sortDir = 'desc'; }
+      document.querySelectorAll('.sort-ind').forEach(el => {
+        el.textContent = el.dataset.col === state.sortCol ? (state.sortDir === 'desc' ? '▼' : '▲') : '';
+      });
+      renderRadarTable();
+    }
+
+    function onPollChange() {
+      state.pollIntervalSec = Number(document.getElementById('hud-poll-select').value);
+      if (state.pollIntervalSec === 0) {
+        document.getElementById('hud-countdown').textContent = 'MAN';
+        document.getElementById('hud-progress-bar').style.width = '0%';
+      } else if (!state.inBackoff) {
+        state.countdownSec = state.pollIntervalSec;
+      }
+      renderBotGenerator();
+    }
+
+    function forceRefreshNow() {
+      state.countdownSec = state.pollIntervalSec || 30;
+      pollAndExecuteCycle();
+    }
+
+    function clearDecisionLog() { state.decisionLog = []; persistPortfolio(); renderDecisionLog(); }
+    async function loadV5ApiHealth() {
+      const summary = document.getElementById('v5-health-summary');
+      const grid = document.getElementById('v5-health-grid');
+      const updated = document.getElementById('v5-health-updated');
+      if (!summary || !grid || !updated) return;
+      summary.textContent = 'Checking latest GitHub Actions result…';
+      try {
+        const response = await fetch('https://api.github.com/repos/varmaabhi47-alt/Meme-coin/actions/workflows/v5-live-api-smoke.yml/runs?per_page=1', {
+          headers: { 'Accept': 'application/vnd.github+json' },
+          cache: 'no-store'
+        });
+        if (!response.ok) throw new Error('GitHub API HTTP ' + response.status);
+        const data = await response.json();
+        const run = data.workflow_runs?.[0];
+        if (!run) throw new Error('No workflow runs found yet');
+        const stateLabel = run.status === 'completed' ? (run.conclusion || 'completed').toUpperCase() : run.status.toUpperCase();
+        const passed = run.status === 'completed' && run.conclusion === 'success';
+        const failed = run.status === 'completed' && run.conclusion !== 'success';
+        const tone = passed ? 'text-emerald-300' : failed ? 'text-rose-300' : 'text-amber-300';
+        const runUrl = safeHttpsUrl(run.html_url || 'https://github.com/varmaabhi47-alt/Meme-coin/actions') || 'https://github.com/varmaabhi47-alt/Meme-coin/actions';
+        summary.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2"><div><span class="font-bold ' + tone + '">' + esc(stateLabel) + '</span><span class="text-slate-400 ml-2">Run #' + Number(run.run_number || 0) + '</span></div><a class="text-cyan-300 hover:text-white underline" href="' + escapeHtml(runUrl) + '" target="_blank" rel="noopener noreferrer">Open workflow run ↗</a></div><div class="mt-1 text-[11px] text-slate-500">Started: ' + esc(run.created_at ? new Date(run.created_at).toLocaleString() : 'Unknown') + ' · Branch: ' + esc(run.head_branch || 'unknown') + '</div>';
+        const providerNames = ['DexScreener','GoPlus','RugCheck','Solana RPC','Jupiter'];
+        const label = passed ? 'PASS' : failed ? 'CHECK FAILED' : 'PENDING';
+        const cls = passed ? 'text-emerald-300' : failed ? 'text-rose-300' : 'text-amber-300';
+        grid.innerHTML = providerNames.map(name => '<div class="rounded-xl bg-term-bg border border-term-border p-3"><div class="text-[10px] text-slate-400">' + name + '</div><div class="mt-1 text-xs font-mono ' + cls + '">' + label + '</div></div>').join('') +
+          '<div class="rounded-xl bg-term-bg border border-term-border p-3"><div class="text-[10px] text-slate-400">Workflow</div><div class="mt-1 text-xs font-mono ' + cls + '">' + esc(stateLabel) + '</div></div>';
+        updated.textContent = 'Checked ' + new Date().toLocaleTimeString();
+      } catch (error) {
+        summary.textContent = 'Health status unavailable: ' + error.message;
+        grid.innerHTML = ['DexScreener','GoPlus','RugCheck','Solana RPC','Jupiter','Workflow'].map(name => '<div class="rounded-xl bg-term-bg border border-term-border p-3"><div class="text-[10px] text-slate-400">' + name + '</div><div class="mt-1 text-xs font-mono text-slate-500">UNKNOWN</div></div>').join('');
+        updated.textContent = 'Refresh failed';
+      }
+    }
+
+    function setTelemetryFilter(m) {
+      state.telemetryFilter = m;
+      document.getElementById('tel-btn-all').className = m === 'all' ? 'px-3 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-xs font-semibold' : 'px-3 py-1.5 rounded-lg bg-term-bg border border-term-border text-slate-400 hover:text-white font-mono text-xs';
+      document.getElementById('tel-btn-err').className = m === 'errors' ? 'px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 font-mono text-xs font-semibold' : 'px-3 py-1.5 rounded-lg bg-term-bg border border-term-border text-slate-400 hover:text-white font-mono text-xs';
+      renderTelemetryTable();
+    }
+    function exportTelemetryJson() { downloadBlob(JSON.stringify(state.telemetry, null, 2), 'api_telemetry.json', 'application/json'); }
+    function clearTelemetryLogs() { state.telemetry = []; state.errorCount = 0; document.getElementById('badge-err-count').classList.add('hidden'); renderTelemetryTable(); }
+    function copySelectedCa() { if (state.selectedPair) copyText(state.selectedPair.address, 'Contract address copied'); }
+
+    async function toggleWakeLock() {
+      const btn = document.getElementById('btn-wakelock'), dot = document.getElementById('dot-wakelock');
+      if (!('wakeLock' in navigator)) { showToast('Wake Lock unsupported in this browser.', 'warn'); return; }
+      if (state.wakeLock) {
+        try { await state.wakeLock.release(); } catch {}
+        state.wakeLock = null; dot.className = 'w-2 h-2 rounded-full bg-slate-500'; btn.classList.remove('border-emerald-500/40', 'text-emerald-300');
+        return;
+      }
+      try {
+        state.wakeLock = await navigator.wakeLock.request('screen');
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse'; btn.classList.add('border-emerald-500/40', 'text-emerald-300');
+        state.wakeLock.addEventListener('release', () => { state.wakeLock = null; dot.className = 'w-2 h-2 rounded-full bg-slate-500'; btn.classList.remove('border-emerald-500/40', 'text-emerald-300'); });
+        showToast('Screen Wake Lock active.', 'success');
+      } catch (e) { showToast(`Wake Lock error: ${e.message}`, 'warn'); }
+    }
+
+    function toggleAudioAlerts() {
+      state.audioEnabled = !state.audioEnabled;
+      document.getElementById('dot-audio').className = state.audioEnabled ? 'w-2 h-2 rounded-full bg-emerald-400' : 'w-2 h-2 rounded-full bg-slate-500';
+      document.getElementById('btn-audio').classList.toggle('border-emerald-500/40', state.audioEnabled);
+      document.getElementById('btn-audio').classList.toggle('text-emerald-300', state.audioEnabled);
+      if (state.audioEnabled) playChime(740, 0.12);
+    }
+
+    async function toggleBrowserNotif() {
+      if (typeof Notification === 'undefined') { showToast('Notifications unsupported.', 'warn'); return; }
+      if (!state.notifyEnabled) {
+        const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+        if (perm !== 'granted') { showToast(`Notification permission: ${perm}`, 'warn'); return; }
+        state.notifyEnabled = true;
+      } else state.notifyEnabled = false;
+      document.getElementById('dot-notify').className = state.notifyEnabled ? 'w-2 h-2 rounded-full bg-emerald-400' : 'w-2 h-2 rounded-full bg-slate-500';
+      document.getElementById('btn-notify').classList.toggle('border-emerald-500/40', state.notifyEnabled);
+      document.getElementById('btn-notify').classList.toggle('text-emerald-300', state.notifyEnabled);
+    }
+
+    function playChime(freq = 880, dur = 0.15) {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx(), osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = 'sine'; osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        g.gain.setValueAtTime(0.08, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+        osc.connect(g); g.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + dur);
+      } catch {}
+    }
+
+    function sendBrowserNotif(title, body) {
+      if (state.notifyEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        try { new Notification(title, { body }); } catch {}
+      }
+    }
+
+    function copyText(text, msg) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+        showToast(msg, 'success');
+      } catch { showToast('Clipboard copy failed.', 'error'); }
+    }
+
+    function downloadBlob(content, filename, mime) {
+      const blob = new Blob([content], { type: mime + ';charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+    }
+
+    function showToast(msg, type = 'info') {
+      const box = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const cls = type === 'success' ? 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200'
+        : type === 'error' ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+        : type === 'warn' ? 'bg-amber-950/95 border-amber-500/50 text-amber-200'
+        : 'bg-term-card/95 border-slate-600 text-slate-200';
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md transition-all duration-200 opacity-0 translate-y-2 ${cls}`;
+      el.textContent = msg; box.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+      setTimeout(() => { el.classList.add('opacity-0', 'translate-y-2'); setTimeout(() => el.remove(), 220); }, 3400);
+    }
+
+    // Formatters
+    function formatPrice(n) {
+      if (!Number.isFinite(n) || n <= 0) return '$0.00';
+      if (n >= 1) return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+      if (n >= 0.001) return '$' + n.toFixed(5);
+      if (n >= 0.00001) return '$' + n.toFixed(7);
+      return '$' + n.toExponential(3);
+    }
+    function formatUsd(n) {
+      if (!Number.isFinite(n) || n <= 0) return '$0';
+      if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+      if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
+      if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
+      return '$' + n.toFixed(0);
+    }
+    function formatTokens(n) {
+      if (!Number.isFinite(n) || n <= 0) return '0';
+      if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+      if (n >= 1e3) return n.toLocaleString('en-US', { maximumFractionDigits: 1 });
+      return n.toFixed(4);
+    }
+    function formatPct(n) { const v = Number(n || 0); return `${v > 0 ? '+' : ''}${v.toFixed(1)}%`; }
+    function pctColor(n) { const v = Number(n || 0); return v > 0 ? 'text-emerald-400' : v < 0 ? 'text-rose-400' : 'text-slate-400'; }
+    function formatAge(ms) {
+      if (!ms) return 'N/A';
+      const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (s < 3600) return Math.floor(s / 60) + 'm';
+      if (s < 86400) return Math.floor(s / 3600) + 'h';
+      return Math.floor(s / 86400) + 'd';
+    }
+    function formatTime(ms) { return ms ? new Date(ms).toLocaleTimeString([], { hour12: false }) : 'Never'; }
+    function formatDateTime(ms) { return ms ? new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '--'; }
+    function getChainMeta(c) {
+      switch (c) {
+        case 'solana': return { label: 'SOL', cls: 'bg-purple-500/15 text-purple-300 border-purple-500/30' };
+        case 'base': return { label: 'BASE', cls: 'bg-blue-500/15 text-blue-300 border-blue-500/30' };
+        case 'ethereum': return { label: 'ETH', cls: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' };
+        case 'bsc': return { label: 'BSC', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' };
+        case 'arbitrum': return { label: 'ARB', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' };
+        default: return { label: String(c).toUpperCase(), cls: 'bg-slate-800 text-slate-300 border-slate-700' };
+      }
+    }
+    function esc(s) { const clean = String(s ?? '').split('').filter(ch => { const n = ch.charCodeAt(0); return n >= 32 && n !== 127; }).join(''); return escapeHtml(clean); }
+
+    /*************************************************************************
+     * 10. MASTER 1-SECOND HEARTBEAT & BOOT
+     *************************************************************************/
+    setInterval(() => {
+      const sec = Math.floor((Date.now() - state.sessionStartMs) / 1000);
+      document.getElementById('hud-uptime').textContent =
+        `${String(Math.floor(sec/3600)).padStart(2,'0')}:${String(Math.floor((sec%3600)/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`;
+      pruneRpm();
+
+      if (state.pollIntervalSec > 0 && !state.isFetching) {
+        state.countdownSec--;
+        const cdEl = document.getElementById('hud-countdown');
+        const barEl = document.getElementById('hud-progress-bar');
+        const total = state.inBackoff ? BACKOFF_STEPS[Math.min(Math.max(state.consecutiveFailures - 1, 0), BACKOFF_STEPS.length - 1)] : state.pollIntervalSec;
+        cdEl.textContent = `${Math.max(0, state.countdownSec)}s`;
+        cdEl.className = state.inBackoff ? 'text-amber-400 font-semibold w-9' : 'text-cyan-400 font-semibold w-9';
+        barEl.style.width = `${Math.max(0, Math.min(100, (state.countdownSec / total) * 100))}%`;
+        barEl.className = `h-full transition-all duration-500 ${state.inBackoff ? 'bg-amber-400' : 'bg-cyan-400'}`;
+        if (state.inBackoff) document.getElementById('global-error-backoff').textContent = `Exponential backoff retry #${state.consecutiveFailures} in ${Math.max(0, state.countdownSec)}s.`;
+        if (state.countdownSec <= 0) pollAndExecuteCycle();
+      }
+    }, 1000);
+
+    window.addEventListener('offline', () => {
+      setApiHealth('OFFLINE', 'Device network disconnected. Auto-Trading paused safely.');
+      state.positionsStale = true;
+      state.positionsStaleReason = 'Network Offline';
+      renderAutoTraderView();
+    });
+    window.addEventListener('online', () => {
+      addTelemetry('OK', 'SYSTEM', 0, 0, 'window.online', 'Network restored — refreshing V6 live data.');
+      loadV6Dashboard();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      // V6 is the active product surface. Legacy V5/paper-trading routines are
+      // retained in source for historical reference but are not started here.
+      renderTelemetryTable();
+      loadV6Dashboard();
+    });
+  </script>
+</body>
+</html>
++Number(item.liquidityUsd).toLocaleString(undefined,{maximumFractionDigits:0});
+            const coverage=item.coverage?(' · '+Number(item.coverage.passed||0)+' pass / '+Number(item.coverage.unresolved||0)+' unresolved'):'';
+            meta.textContent=(item.verdict||'NOT_YET_REPORTED')+' · '+liquidity+coverage+' · '+(item.lastReportAt||'not yet reported');
+            details.append(mint,meta);
+            const button=document.createElement('button');button.className='mi-nav border border-slate-700 shrink-0';button.textContent='Inspect';
+            button.addEventListener('click',()=>{document.getElementById('v6-mint-input').value=item.mint||'';lookupV6Mint();});
+            row.append(details,button);latest.append(row);
+          });
+        }
         try {
           const healthResponse=await fetch('/api/v6/health',{cache:'no-store'});
           const health=await healthResponse.json();
