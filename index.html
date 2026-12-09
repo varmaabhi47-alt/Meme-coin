@@ -3088,7 +3088,10 @@ try {
             if(health.telegramConfigured)configured.push('Telegram');else pending.push('Telegram');
             document.getElementById('new-health-label').textContent=pending.length?'API ONLINE · PARTIAL':'API ONLINE';
             document.getElementById('new-health-dot').style.background=pending.length?'#fbbf24':'#65e4c5';
-            document.getElementById('new-api-detail').textContent='D1 API online. Configured: '+(configured.join(', ')||'none')+'. Pending: '+(pending.join(', ')||'none')+'. Missing integrations do not count as successful evidence.';
+            const dex=health.dexScreener||{};
+            const dexCooling=dex.cooldownUntil&&Date.parse(dex.cooldownUntil)>Date.now();
+            const dexLabel=dexCooling?'DexScreener rate-limit cooldown until '+dex.cooldownUntil:'DexScreener last status: '+(dex.status||'unknown');
+            document.getElementById('new-api-detail').textContent='D1 API online. Configured: '+(configured.join(', ')||'none')+'. Pending: '+(pending.join(', ')||'none')+'. '+dexLabel+'. Missing integrations do not count as successful evidence.';
           }
         } catch {}
       } catch (error) {
