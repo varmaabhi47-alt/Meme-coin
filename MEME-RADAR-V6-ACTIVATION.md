@@ -21,9 +21,9 @@ This branch adds the V6 coin-first investigation pipeline. The public dashboard 
 
 Missing sources are not a pass. Same-slot buys, early buys and rapid round trips are indicators, not proof of bundles, sniper bots or wash trading. Largest token accounts are not equivalent to beneficial owners.
 
-## Cloudflare Worker secrets
+## Optional Cloudflare Worker secrets — can be added later
 
-Set these as Worker secrets on `memeradar-v6-public` (never commit them or paste them into chat):
+The Worker is designed to deploy without these integration secrets. Until they are added, missing on-chain RPC evidence stays `UNKNOWN`, the authenticated Helius webhook rejects requests, and Telegram alerts are skipped. The `GET /health` endpoint reports integration configuration without exposing secret values.
 
 | Secret | Purpose |
 |---|---|
@@ -32,20 +32,20 @@ Set these as Worker secrets on `memeradar-v6-public` (never commit them or paste
 | `TELEGRAM_BOT_TOKEN` | Bot token for direct V6 alert delivery |
 | `TELEGRAM_CHAT_ID` | Destination chat or channel ID |
 
-Telegram secrets are optional for the API to run, but alerts cannot be delivered until both are present. The Worker health endpoint reports whether each integration is configured.
+Never commit these values or paste them into chat.
 
 ## GitHub Actions deployment secrets
 
-The existing deployment workflow also needs repository Actions secrets:
+The deployment workflow still needs repository Actions secrets:
 
 - `CLOUDFLARE_API_TOKEN` with permission to deploy Workers and apply D1 migrations.
 - `CLOUDFLARE_ACCOUNT_ID`.
 
-After these are configured, merging to `main` runs syntax/tests, dry-run bundling, applies the versioned D1 migrations remotely, and deploys the Worker.
+These are separate from the optional Worker integration secrets. Once the deployment credentials are available, merging to `main` runs syntax/tests, dry-run bundling, applies the versioned D1 migrations remotely, and deploys the Worker.
 
 ## Helius launch webhook
 
-After the Worker is deployed and the two Helius-related Worker secrets are set, configure an Enhanced webhook:
+After the Worker is deployed and the Helius RPC and webhook secrets are set, configure an Enhanced webhook:
 
 - URL: `https://memeradar-v6-public.varmaabhi47.workers.dev/webhook/launch`
 - Authentication header: the exact value stored in `HELIUS_LAUNCH_WEBHOOK_SECRET`
