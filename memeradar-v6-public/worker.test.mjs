@@ -349,3 +349,47 @@ test("coin intelligence consumes raw Helius webhook events and reconstructs cons
   assert.equal(pnl.details.walletsObserved, 1);
   assert.equal(pnl.details.buyers, 1);
 });
+
+
+test("scheduled scans batch up to 20 Solana mints into one DexScreener request", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const MINT2 = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const due = [MINT, MINT2];
+  const urls = [];
+  globalThis.fetch = async url => {
+    const value = String(url); urls.push(value);
+    if (value.includes("/token-profiles/latest/v1")) return new Response("[]", { status: 200 });
+    if (value.includes("/tokens/v1/solana/")) return new Response(JSON.stringify(due.map((mint, index) => ({
+      chainId: "solana", dexId: "pumpfun", pairAddress: "PoolAddress" + index,
+      baseToken: { address: mint }, liquidity: { usd: 1000 + index }, url: "https://dexscreener.com/solana/pair" + index
+    }))), { status: 200, headers: { "Content-Type": "application/json" } });
+    throw new Error("Unexpected per-mint DexScreener request: " + value);
+  };
+  let evidenceWrites = 0, marketWrites = 0, pendingSql = "";
+  const DB = { prepare(sql) {
+    const result = {
+      bind() { return result; },
+      first: async () => null,
+      all: async () => {
+        if (sql.includes("SELECT mint FROM coin_discovery_events")) { pendingSql = sql; return { results: due.map(mint => ({ mint })) }; }
+        return { results: [] };
+      },
+      run: async () => {
+        if (sql.includes("INSERT INTO coin_evidence_snapshots")) evidenceWrites++;
+        if (sql.includes("INSERT INTO coin_market_snapshots")) marketWrites++;
+        return { meta: { changes: 1 } };
+      }
+    };
+    return result;
+  }};
+  let scheduledWork;
+  await worker.scheduled({}, { DB }, { waitUntil(promise) { scheduledWork = promise; } });
+  await scheduledWork;
+  assert.equal(urls.length, 2);
+  assert.ok(urls[0].includes("/token-profiles/latest/v1"));
+  assert.ok(urls[1].includes("/tokens/v1/solana/" + MINT + "," + MINT2));
+  assert.match(pendingSql, /LIMIT 20/);
+  assert.equal(evidenceWrites, 2);
+  assert.equal(marketWrites, 2);
+});
