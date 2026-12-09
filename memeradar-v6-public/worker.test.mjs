@@ -190,3 +190,25 @@ test("evidence history endpoint rejects malformed mint addresses", async () => {
   assert.equal(response.status,400);
   assert.equal((await response.json()).error,"invalid_solana_mint_address");
 });
+
+
+test("low liquidity is recorded as an observation, not an arbitrary hard-coded FAIL", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => new Response(JSON.stringify({pairs:[{
+    chainId:"solana",baseToken:{address:MINT},quoteToken:{address:"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"},
+    liquidity:{usd:2500},pairAddress:"pair-fixture",url:"https://dexscreener.com/solana/pair-fixture",dexId:"raydium"
+  }]}),{status:200,headers:{"Content-Type":"application/json"}});
+  const DB={prepare(){return {bind(){return {
+    first:async()=>null,
+    all:async()=>({results:[]}),
+    run:async()=>({meta:{changes:0}})
+  };}};}};
+  const response=await worker.fetch(req("/coin-intelligence?mint="+MINT,{"CF-Connecting-IP":"192.0.2.88"}),{DB});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  const liquidity=body.report.evidence.find(row=>row.check==="liquidity-depth");
+  assert.equal(liquidity.status,"UNKNOWN");
+  assert.equal(liquidity.details.liquidityUsd,2500);
+  assert.equal(liquidity.details.interpretation,"raw_observation_only");
+});
