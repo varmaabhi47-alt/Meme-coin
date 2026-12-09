@@ -758,22 +758,32 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === "/webhook/launch" && request.method === "POST") return handleLaunchWebhook(request,env);
     if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
-    if (url.pathname === "/" || url.pathname === "/health") return json({
-      service: "MEME.RADAR V6 public read API",
-      status: "ok",
-      storage: "Cloudflare D1",
-      mode: "read-only",
-      simulated: false,
-      tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
-      coinIntelligenceEndpoint: "GET /coin-intelligence?mint=<solana-mint>",
-      discoveryEndpoint: "GET /discover",
-      rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL),
-      telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
-      scheduledDiscovery: "every 5 minutes",
-      launchWebhook: "POST /webhook/launch",
-      launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET),
-      launchPrograms: LAUNCH_PROGRAMS
-    });
+    if (url.pathname === "/" || url.pathname === "/health") {
+      let providerState=null;
+      try { providerState=await env.DB.prepare("SELECT cooldown_until,last_status,updated_at FROM coin_provider_state WHERE provider=?").bind("dexscreener").first(); } catch {}
+      const cooldownUntil=providerState?.cooldown_until||null;
+      return json({
+        service: "MEME.RADAR V6 public read API",
+        status: "ok",
+        storage: "Cloudflare D1",
+        mode: "read-only",
+        simulated: false,
+        tokenSecurityEndpoint: "GET /token-security?mint=<solana-mint>",
+        coinIntelligenceEndpoint: "GET /coin-intelligence?mint=<solana-mint>",
+        discoveryEndpoint: "GET /discover",
+        rpcConfigured: Boolean(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL),
+        telegramConfigured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
+        scheduledDiscovery: "every 5 minutes",
+        launchWebhook: "POST /webhook/launch",
+        launchWebhookConfigured: Boolean(env.HELIUS_LAUNCH_WEBHOOK_SECRET),
+        dexScreener: {
+          status: providerState?.last_status || "NOT_YET_OBSERVED",
+          cooldownUntil,
+          updatedAt: providerState?.updated_at || null
+        },
+        launchPrograms: LAUNCH_PROGRAMS
+      });
+    }
     if (url.pathname === "/discover") {
       try {
         const [candidateRows,launchRows]=await Promise.all([
