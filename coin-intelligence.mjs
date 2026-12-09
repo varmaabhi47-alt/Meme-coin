@@ -72,9 +72,11 @@ export function aggregateEvidence({ mint, evidence = [], now = Date.now(), requi
   // Raw observations attached to UNKNOWN/STALE checks must not inflate
   // confidence in the overall verdict.
   const resolved = checks.filter(x => x.status === "PASS" || x.status === "FAIL");
-  const confidence = resolved.length
+  const resolvedConfidence = resolved.length
     ? resolved.reduce((sum,x)=>sum+(x.confidence ?? 0),0)/resolved.length
     : 0;
+  // Weight evidence quality by the share of checks that actually resolved.
+  const confidence = checks.length ? (resolved.length / checks.length) * resolvedConfidence : 0;
   return Object.freeze({
     schemaVersion: INTELLIGENCE_VERSION,
     mint: clean(mint),
@@ -87,7 +89,7 @@ export function aggregateEvidence({ mint, evidence = [], now = Date.now(), requi
         : "All configured checks passed; this is not a guarantee of safety",
     confidence: Math.round(confidence*1000)/1000,
     coverage: { total: checks.length, passed: passCount, failed: failures.length, unresolved: unresolved.length, ratio: Math.round(coverage*1000)/1000 },
-    riskFindings: failures.map(({check,reason,evidenceRef,source})=>({check,reason,evidenceRef,source})),
+    riskFindings: failures.map(({check,reason,evidenceRef,source,confidence})=>({check,reason,evidenceRef,source,confidence})),
     missingOrUnresolved: unresolved.map(({check,status,reason})=>({check,status,reason})),
     evidence: checks
   });
