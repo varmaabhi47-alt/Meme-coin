@@ -113,3 +113,54 @@ export function reconstructSolSwap(tx,wallet) {
   return {swap:null,reason:'token and SOL legs do not oppose; non-SOL pair or ambiguous flow'};
 }
 export {DEX_PROGRAMS};
+
+
+/**
+ * Conservatively reconstruct a Helius Enhanced SWAP webhook event.
+ * Only one-sided target-token flow paired with exactly one native SOL leg
+ * is attributed to a wallet. Ambiguous multi-leg transactions are skipped.
+ */
+export function reconstructHeliusWebhookSwaps(event, mint, { observedAt = new Date().toISOString() } = {}) {
+  if (String(event?.type || "").toUpperCase() !== "SWAP" || event?.transactionError) return [];
+  const signature = String(event?.signature || "");
+  const slot = Number(event?.slot);
+  const blockTime = Number(event?.timestamp);
+  if (!/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature) ||
+      !Number.isSafeInteger(slot) || slot <= 0 ||
+      !Number.isFinite(blockTime) || blockTime <= 0) return [];
+  const tokenTransfers = Array.isArray(event?.tokenTransfers) ? event.tokenTransfers : [];
+  const nativeTransfers = Array.isArray(event?.nativeTransfers) ? event.nativeTransfers : [];
+  const wallets = new Set();
+  for (const transfer of tokenTransfers) {
+    if (String(transfer?.mint || "") !== String(mint)) continue;
+    for (const candidate of [transfer?.fromUserAccount, transfer?.toUserAccount]) {
+      const wallet = String(candidate || "");
+      if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) wallets.add(wallet);
+    }
+  }
+  const rows = [];
+  for (const wallet of wallets) {
+    const received = tokenTransfers.filter(t => String(t?.mint || "") === String(mint) && String(t?.toUserAccount || "") === wallet);
+    const sent = tokenTransfers.filter(t => String(t?.mint || "") === String(mint) && String(t?.fromUserAccount || "") === wallet);
+    const nativeOut = nativeTransfers.filter(t => String(t?.fromUserAccount || "") === wallet && Number(t?.amount) > 0);
+    const nativeIn = nativeTransfers.filter(t => String(t?.toUserAccount || "") === wallet && Number(t?.amount) > 0);
+    let side = null, tokenAmount = 0, solAmount = 0;
+    if (received.length > 0 && sent.length === 0 && nativeOut.length === 1 && nativeIn.length === 0) {
+      side = "buy";
+      tokenAmount = received.reduce((sum, t) => sum + Number(t?.tokenAmount || 0), 0);
+      solAmount = Number(nativeOut[0].amount) / 1e9;
+    } else if (sent.length > 0 && received.length === 0 && nativeIn.length === 1 && nativeOut.length === 0) {
+      side = "sell";
+      tokenAmount = sent.reduce((sum, t) => sum + Number(t?.tokenAmount || 0), 0);
+      solAmount = Number(nativeIn[0].amount) / 1e9;
+    }
+    if (!side || !Number.isFinite(tokenAmount) || tokenAmount <= 0 ||
+        !Number.isFinite(solAmount) || solAmount <= 0) continue;
+    rows.push({
+      mint: String(mint), signature, wallet, side,
+      tokenAmount, solAmount, slot, blockTime: Math.floor(blockTime),
+      observedAt, source: "Helius Enhanced Webhook / conservative swap reconstruction"
+    });
+  }
+  return rows;
+}
