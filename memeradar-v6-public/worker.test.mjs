@@ -214,6 +214,30 @@ test("low liquidity is recorded as an observation, not an arbitrary hard-coded F
 });
 
 
+test("public discovery serves stored D1 candidates without calling DexScreener per dashboard request", async t => {
+  const originalFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=originalFetch;});
+  let fetchCalls=0;
+  globalThis.fetch=async()=>{fetchCalls++;throw new Error("unexpected upstream request");};
+  const DB={prepare(sql){
+    const query={
+      all:async()=>({results:sql.includes("coin_discovery_events")?[{
+        mint:MINT,source:"DexScreener token profiles",last_seen_at:"2026-12-10T00:00:00.000Z",
+        profile_json:JSON.stringify({url:"https://dexscreener.com/solana/example"})
+      }]:[]}),
+      bind(){return query;}
+    };
+    return query;
+  }};
+  const response=await worker.fetch(req("/discover"),{DB});
+  const body=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(body.simulated,false);
+  assert.equal(body.tokens.length,1);
+  assert.equal(body.tokens[0].mint,MINT);
+  assert.equal(fetchCalls,0);
+});
+
 test("Worker root returns safe health metadata for deployment checks", async () => {
   const response=await worker.fetch(req("/"),{});
   const body=await response.json();
