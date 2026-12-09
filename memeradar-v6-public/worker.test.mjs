@@ -240,3 +240,28 @@ test("scheduled intelligence rotates through the oldest due coin reports first",
   assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5/);
   assert.doesNotMatch(selectSql, /ORDER BY last_seen_at DESC/);
 });
+
+
+test("scheduled scans continue from stored D1 candidates when discovery is rate limited", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls++;
+    return new Response("rate limited", { status: 429, headers: { "Retry-After": "10" } });
+  };
+  let selectSql = "";
+  const DB = { prepare(sql) {
+    if (sql.includes("SELECT mint FROM coin_discovery_events")) selectSql = sql;
+    return { bind() { return {
+      all: async () => ({ results: [] }),
+      run: async () => ({ meta: { changes: 0 } }),
+      first: async () => null
+    }; } };
+  }};
+  let scheduledWork;
+  await worker.scheduled({}, { DB }, { waitUntil(promise) { scheduledWork = promise; } });
+  await scheduledWork;
+  assert.equal(fetchCalls, 1);
+  assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5/);
+});
