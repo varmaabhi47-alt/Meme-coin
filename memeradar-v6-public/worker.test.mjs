@@ -223,3 +223,20 @@ test("Worker root returns safe health metadata for deployment checks", async () 
   assert.equal(body.service,"MEME.RADAR V6 public read API");
   assert.equal(body.rpcConfigured,false);
 });
+
+
+test("scheduled intelligence rotates through the oldest due coin reports first", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+  let selectSql = "";
+  const DB = { prepare(sql) {
+    if (sql.includes("SELECT mint FROM coin_discovery_events")) selectSql = sql;
+    return { bind() { return { all: async () => ({ results: [] }), run: async () => ({ meta: { changes: 0 } }) }; } };
+  }};
+  let scheduledWork;
+  await worker.scheduled({}, { DB }, { waitUntil(promise) { scheduledWork = promise; } });
+  await scheduledWork;
+  assert.match(selectSql, /ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5/);
+  assert.doesNotMatch(selectSql, /ORDER BY last_seen_at DESC/);
+});
