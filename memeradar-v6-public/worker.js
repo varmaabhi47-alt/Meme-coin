@@ -298,11 +298,11 @@ async function inspectCoinIntelligence(mint, env) {
       const best = [...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
       const liq = best.liquidityUsd;
       evidence.push(makeEvidence({
-        check:"liquidity-depth", status: Number.isFinite(liq) && liq >= 10000 ? "PASS" : "FAIL",
+        check:"liquidity-depth", status:"UNKNOWN",
         source:"DexScreener /latest/dex/tokens", observedAt,
         evidenceRef: best.url || best.pairAddress || ("mint:" + mint),
-        reason: Number.isFinite(liq) ? ("Observed pair liquidity: " + Math.round(liq) + " USD (screening floor: $10,000)") : "Pair liquidity field is missing",
-        confidence:0.85, maxAgeMs:120000, details:{liquidityUsd:liq,pairAddress:best.pairAddress,dexId:best.dexId}
+        reason: Number.isFinite(liq) ? ("Observed pair liquidity: " + Math.round(liq) + " USD; no hard-coded dollar threshold is used as a verdict") : "Pair liquidity field is missing",
+        confidence:0.85, maxAgeMs:120000, details:{liquidityUsd:liq,pairAddress:best.pairAddress,dexId:best.dexId,interpretation:"raw_observation_only"}
       }));
       try {
         const prior=await env.DB.prepare("SELECT observed_at,liquidity_usd FROM coin_market_snapshots WHERE mint=? AND pair_address=? ORDER BY id DESC LIMIT 1").bind(mint,best.pairAddress).first();
