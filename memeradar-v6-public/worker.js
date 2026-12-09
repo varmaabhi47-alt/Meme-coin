@@ -329,7 +329,7 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
   const observedAt = new Date().toISOString();
   const evidence = [];
   const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
-  let pairs = [], dexError = null, mintData = null, supply = null, largest = null, tradeScan={scanned:0,stored:0,rows:[]};
+  let pairs = [], dexError = null, mintData = null, supply = null, largest = null, largestAuthorities = [], largestAuthorityError = null, tradeScan={scanned:0,stored:0,rows:[]};
   try {
     if (Array.isArray(preloadedPairs)) {
       pairs = normalizeDexPairs({ pairs: preloadedPairs }, { mint, observedAt });
