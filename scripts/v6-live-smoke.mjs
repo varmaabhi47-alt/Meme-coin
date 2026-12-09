@@ -54,6 +54,7 @@ for (const [label, result] of [["Worker dashboard", workerDashboard], ["Pages da
   requireCondition(body.ok === true, `${label}: ok flag missing`);
   requireCondition(body.coinIntelligence && Number.isFinite(body.coinIntelligence.discoveredCandidates), `${label}: coin intelligence summary missing`);
   requireCondition(Array.isArray(body.coinIntelligence.latestCandidates), `${label}: latest candidate list missing`);
+  requireCondition(["heliusRawEvents24h", "heliusReconstructedSwaps24h", "activeCuratedWallets"].every(key => Number.isFinite(body.coinIntelligence[key])), `${label}: Helius ingestion readiness metrics missing`);
   requireCondition(body.walletCounts && ["ACTIVE", "WATCH", "MUTED"].every(key => Number.isFinite(body.walletCounts[key])), `${label}: wallet summary malformed`);
 }
 add("Worker + Pages dashboard", `${pagesDashboard.body.coinIntelligence.discoveredCandidates} stored coin candidates; D1 dashboard payload present`);
