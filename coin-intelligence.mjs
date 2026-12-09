@@ -68,7 +68,13 @@ export function aggregateEvidence({ mint, evidence = [], now = Date.now(), requi
   // A failure is a risk finding; missing evidence can never be interpreted as safety.
   const verdict = failures.length ? "HIGH_RISK" :
     unresolved.length ? "INSUFFICIENT_EVIDENCE" : "NO_CRITICAL_FLAGS";
-  const confidence = checks.length ? checks.reduce((sum,x)=>sum+(x.confidence ?? 0),0)/checks.length : 0;
+  // Confidence describes the evidence that actually resolved a check.
+  // Raw observations attached to UNKNOWN/STALE checks must not inflate
+  // confidence in the overall verdict.
+  const resolved = checks.filter(x => x.status === "PASS" || x.status === "FAIL");
+  const confidence = resolved.length
+    ? resolved.reduce((sum,x)=>sum+(x.confidence ?? 0),0)/resolved.length
+    : 0;
   return Object.freeze({
     schemaVersion: INTELLIGENCE_VERSION,
     mint: clean(mint),
