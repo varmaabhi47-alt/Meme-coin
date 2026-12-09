@@ -63,12 +63,13 @@ export default {
       const raw=await request.text();let events;try{events=JSON.parse(raw);}catch{return json({error:"invalid_json"},400,request);}if(!Array.isArray(events))events=[events];
       const active=await env.DB.prepare("SELECT address,median_buy_sol,correlation_group FROM curated_smart_wallets WHERE status='ACTIVE'").all();
       const meta=new Map((active.results||[]).map(w=>[w.address,w]));
-      let rawStored=0,rawMints=0,stored=0,underSize=0,ambiguousNative=0,invalidTimestamp=0;
+      let rawStored=0,rawMints=0,stored=0,underSize=0,ambiguousNative=0,invalidTimestamp=0,invalidSignature=0;
       for(const event of events){
         if(String(event?.type||"").toUpperCase()!=="SWAP"||event?.transactionError)continue;
         const eventSeconds=Number(event?.timestamp),eventSlot=Number(event?.slot);
         const signature=String(event?.signature||"");
-        if(!Number.isFinite(eventSeconds)||eventSeconds<=0||eventSeconds*1000>Date.now()+60000||!Number.isSafeInteger(eventSlot)||eventSlot<=0||!/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature)){invalidTimestamp++;continue;}
+        if(!Number.isFinite(eventSeconds)||eventSeconds<=0||eventSeconds*1000>Date.now()+60000||!Number.isSafeInteger(eventSlot)||eventSlot<=0){invalidTimestamp++;continue;}
+        if(!/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature)){invalidSignature++;continue;}
         const observedAt=new Date().toISOString();
         const rawWrite=await env.DB.prepare("INSERT OR IGNORE INTO coin_raw_webhook_events(signature,event_type,slot,block_time,observed_at,source,raw_json) VALUES(?,?,?,?,?,?,?)")
           .bind(signature,"SWAP",eventSlot,Math.floor(eventSeconds),observedAt,"Helius Enhanced Webhook",JSON.stringify(event)).run();
@@ -100,7 +101,7 @@ export default {
       await env.DB.prepare("DELETE FROM coin_raw_webhook_mints WHERE signature NOT IN (SELECT signature FROM coin_raw_webhook_events)").run();
       const recent=await env.DB.prepare("SELECT DISTINCT mint FROM smart_wallet_buys WHERE occurred_at>=?").bind(Date.now()-15*60*1000).all();
       const confluence=[];for(const row of recent.results||[]){const result=await getConfluence(env,row.mint);if(result.signal)confluence.push({signal:result.signal,...result});}
-      return json({ok:true,rawStored,rawMints,stored,underSize,ambiguousNative,invalidTimestamp,activeWallets:meta.size,confluence,gateRequired:true},200,request);
+      return json({ok:true,rawStored,rawMints,stored,underSize,ambiguousNative,invalidTimestamp,invalidSignature,activeWallets:meta.size,confluence,gateRequired:true},200,request);
     }
     if(url.pathname==="/smart-wallet-buys"&&request.method==="GET"){
       if(!authorized(request,env))return json({error:"unauthorized"},401,request);
