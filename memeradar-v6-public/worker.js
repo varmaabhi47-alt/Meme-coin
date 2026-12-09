@@ -446,7 +446,7 @@ async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError =
   }));
   const report = aggregateEvidence({mint,evidence,requiredChecks:REQUIRED_COIN_CHECKS});
   return {
-    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
+    ok:true, simulated:false, mint, observedAt, sourceStatus:{dexScreener:dexError&&!dexError.includes("no matching Solana pair")?"ERROR":pairs.length?"OK":"EMPTY",solanaRpc:rpcUrl?(mintData?"PARTIAL":"ERROR"):"NOT_CONFIGURED",heliusWebhook:webhookError?"ERROR":webhookEventCount?"OK":"NO_EVENTS",tradeHistory:tradeScan.error?"ERROR":tradeRows.length?"PARTIAL":"NOT_AVAILABLE"},
     dexScreenerError:dexError, pairs,
     mintAccount:{slot:mintData?.context?.slot ?? null,owner:mintData?.value?.owner ?? null},
     supply:supply?.value ? {amount:supply.value.amount,decimals:supply.value.decimals,slot:supply.context?.slot ?? null}:null,
