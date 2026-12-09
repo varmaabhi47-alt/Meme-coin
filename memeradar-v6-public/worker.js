@@ -19,6 +19,7 @@ const mintSecurityCache = new Map();
 const TOKEN_SECURITY_LIMIT = 20;
 const TOKEN_SECURITY_WINDOW_MS = 60_000;
 const MINT_SECURITY_CACHE_TTL_MS = 15_000;
+const SCHEDULED_SCAN_LIMIT = 20;
 
 function allowedOrigin(request) {
   const origin = request.headers.get("Origin");
