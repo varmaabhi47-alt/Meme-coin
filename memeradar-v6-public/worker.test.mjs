@@ -270,7 +270,7 @@ test("scheduled scans continue from stored D1 candidates when discovery is rate 
 test("dashboard API exposes real D1 coin discovery and evidence coverage summaries", async () => {
   const sampleReport = { coverage: { total: 18, passed: 2, failed: 1, unresolved: 15, ratio: 0.111 } };
   const DB = { prepare(sql) {
-    return { bind() { return {
+    const result = {
       all: async () => {
         if (sql.includes("curated_smart_wallets")) return { results: [] };
         if (sql.includes("coin_market_snapshots")) return { results: [{
@@ -286,11 +286,12 @@ test("dashboard API exposes real D1 coin discovery and evidence coverage summari
         if (sql.includes("coin_discovery_events")) return { discovered: 24, reported: 10, high_risk: 2, insufficient: 8 };
         return null;
       }
-    }; } };
+    };
+    return { ...result, bind() { return result; } };
   }};
   const response = await worker.fetch(req("/dashboard"), { DB });
   const body = await response.json();
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, body.detail || body.error || "dashboard request failed");
   assert.equal(body.coinIntelligence.discoveredCandidates, 24);
   assert.equal(body.coinIntelligence.reportedCandidates, 10);
   assert.equal(body.coinIntelligence.highRiskCandidates, 2);
