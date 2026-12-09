@@ -1,4 +1,5 @@
 const WORKER = "https://memeradar-v6-public.varmaabhi47.workers.dev";
+const LEGACY = "https://memeradar-state-api.varmaabhi47.workers.dev";
 const PAGES = "https://memeradar-v4.pages.dev";
 
 async function getJson(label, url) {
@@ -32,6 +33,17 @@ for (const [label, body] of [["Worker health", workerHealth.body], ["Pages healt
   requireCondition(body.status === "ok" && body.mode === "read-only" && body.simulated === false, `${label}: unsafe or unhealthy response`);
 }
 add("Worker + Pages health", "both returned the read-only, non-simulated V6 service");
+
+const legacyHealth = await getJson("Legacy state API health", LEGACY + "/health");
+requireCondition(legacyHealth.body.service === "MEME.RADAR state API" && legacyHealth.body.status === "ok" && legacyHealth.body.trading === "disabled", "Legacy state API health: wrong service or trading mode");
+const unauthWebhook = await fetch(LEGACY + "/webhook/helius", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: "[]",
+  signal: AbortSignal.timeout(10000)
+});
+requireCondition(unauthWebhook.status === 401, "Legacy Helius webhook must reject unauthenticated requests");
+const unauthBuys = await fetch(LEGACY + "/smart-wallet-buys", { signal: AbortSignal.timeout(10000) });
+requireCondition(unauthBuys.status === 401, "Legacy smart-wallet feed must reject unauthenticated requests");
+add("Legacy Helius ingestion security", "state API healthy; unauthenticated webhook and wallet-feed requests rejected");
 
 const [workerDashboard, pagesDashboard] = await Promise.all([
   getJson("Worker dashboard", WORKER + "/dashboard"),
