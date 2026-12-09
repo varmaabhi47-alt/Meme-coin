@@ -595,11 +595,12 @@ async function persistScheduledReport(env, report, sourceStatus, observedAt, pai
 
 async function pruneHistory(env) {
   const cutoffDate=new Date(Date.now()-30*24*60*60*1000).toISOString();
+  const launchCutoffDate=new Date(Date.now()-180*24*60*60*1000).toISOString();
   const cutoffSeconds=Math.floor(Date.now()/1000)-30*24*60*60;
   const results=await Promise.all([
     env.DB.prepare("DELETE FROM coin_evidence_snapshots WHERE observed_at<?").bind(cutoffDate).run(),
     env.DB.prepare("DELETE FROM coin_market_snapshots WHERE observed_at<?").bind(cutoffDate).run(),
-    env.DB.prepare("DELETE FROM coin_launch_events WHERE observed_at<?").bind(cutoffDate).run(),
+    env.DB.prepare("DELETE FROM coin_launch_events WHERE observed_at<?").bind(launchCutoffDate).run(),
     env.DB.prepare("DELETE FROM coin_trade_events WHERE block_time<?").bind(cutoffSeconds).run(),
     env.DB.prepare("DELETE FROM coin_raw_webhook_events WHERE block_time<?").bind(cutoffSeconds).run()
   ]);
@@ -649,7 +650,7 @@ async function runScheduledIntelligence(env) {
   catch(error) { console.error("Scheduled history retention cleanup failed",String(error?.message||error)); }
   console.log("Scheduled V6 coin batch",JSON.stringify({
     discoveredProfiles,dueMints:dueMints.length,marketPairs:Array.isArray(batchPairs)?batchPairs.length:null,
-    batchError,completed,failed,prunedRows,retentionDays:30,scanLimit:SCHEDULED_SCAN_LIMIT
+    batchError,completed,failed,prunedRows,historyRetentionDays:30,launchRetentionDays:180,scanLimit:SCHEDULED_SCAN_LIMIT
   }));
 }
 
