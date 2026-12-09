@@ -57,7 +57,7 @@ for (const [label, result] of [["Worker dashboard", workerDashboard], ["Pages da
   requireCondition(["heliusRawEvents24h", "heliusReconstructedSwaps24h", "activeCuratedWallets"].every(key => Number.isFinite(body.coinIntelligence[key])), `${label}: Helius ingestion readiness metrics missing`);
   requireCondition(body.walletCounts && ["ACTIVE", "WATCH", "MUTED"].every(key => Number.isFinite(body.walletCounts[key])), `${label}: wallet summary malformed`);
 }
-add("Worker + Pages dashboard", `${pagesDashboard.body.coinIntelligence.discoveredCandidates} stored coin candidates; D1 dashboard payload present`);
+add("Worker + Pages dashboard", `${pagesDashboard.body.coinIntelligence.discoveredCandidates} stored coin candidates; Helius raw events 24h: ${pagesDashboard.body.coinIntelligence.heliusRawEvents24h}; reconstructed swaps: ${pagesDashboard.body.coinIntelligence.heliusReconstructedSwaps24h}; active wallets: ${pagesDashboard.body.coinIntelligence.activeCuratedWallets}`);
 
 const candidate = pagesDashboard.body.coinIntelligence.latestCandidates.find(row => typeof row.mint === "string" && row.mint.length >= 32);
 if (candidate) {
