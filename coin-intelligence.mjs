@@ -113,7 +113,7 @@ export function normalizeDexPairs(payload, { mint, observedAt = new Date().toISO
 }
 
 /** Heuristic only: flag suspicious concentration; never infer wash trading from price/volume alone. */
-export function assessHolderConcentration(accounts, supplyRaw, { excluded = [] } = {}) {
+export function assessHolderConcentration(accounts, supplyRaw, { excluded = [], authorityAccounts = [] } = {}) {
   let supply;
   try { supply = BigInt(String(supplyRaw)); } catch { supply = 0n; }
   if (supply <= 0n || !Array.isArray(accounts) || !accounts.length) {
@@ -127,7 +127,7 @@ export function assessHolderConcentration(accounts, supplyRaw, { excluded = [] }
   const pct = Number(sum*1000000n/supply)/10000;
   const authorityBalances=new Map();
   let authorityAccountsResolved=0;
-  for(const account of Array.isArray(arguments[2]?.authorityAccounts)?arguments[2].authorityAccounts:[]) {
+  for(const account of Array.isArray(authorityAccounts)?authorityAccounts:[]) {
     const owner=String(account?.owner||"");
     let amount=0n;
     try { amount=BigInt(String(account?.amount)); } catch {}
