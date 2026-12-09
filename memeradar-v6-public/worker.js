@@ -299,21 +299,28 @@ function analyzeObservedTradePatterns(rows,launchSlot=null) {
 }
 
 /** Coin-first report. Unsupported analyses are explicitly unresolved, not guessed. */
-async function inspectCoinIntelligence(mint, env) {
+async function inspectCoinIntelligence(mint, env, { preloadedPairs, batchError = null } = {}) {
   const observedAt = new Date().toISOString();
   const evidence = [];
   const rpcUrl = String(env.HELIUS_RPC_URL || env.SOLANA_RPC_URL || "").trim();
   let pairs = [], dexError = null, mintData = null, supply = null, largest = null, tradeScan={scanned:0,stored:0,rows:[]};
   try {
-    const dex = await upstreamJson("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint));
-    pairs = normalizeDexPairs(dex, { mint, observedAt });
-    if (!pairs.length) dexError = "DexScreener returned no matching Solana pair";
-    else {
+    if (Array.isArray(preloadedPairs)) {
+      pairs = normalizeDexPairs({ pairs: preloadedPairs }, { mint, observedAt });
+      if (!pairs.length) dexError = batchError || "DexScreener batch returned no matching Solana pair";
+    } else if (batchError) {
+      dexError = batchError;
+    } else {
+      const dex = await upstreamJson("https://api.dexscreener.com/latest/dex/tokens/" + encodeURIComponent(mint));
+      pairs = normalizeDexPairs(dex, { mint, observedAt });
+      if (!pairs.length) dexError = "DexScreener returned no matching Solana pair";
+    }
+    if (pairs.length) {
       const best = [...pairs].sort((a,b)=>(b.liquidityUsd||0)-(a.liquidityUsd||0))[0];
       const liq = best.liquidityUsd;
       evidence.push(makeEvidence({
         check:"liquidity-depth", status:"UNKNOWN",
-        source:"DexScreener /latest/dex/tokens", observedAt,
+        source:"DexScreener token batch / market API", observedAt,
         evidenceRef: best.url || best.pairAddress || ("mint:" + mint),
         reason: Number.isFinite(liq) ? ("Observed pair liquidity: " + Math.round(liq) + " USD; no hard-coded dollar threshold is used as a verdict") : "Pair liquidity field is missing",
         confidence:0.85, maxAgeMs:120000, details:{liquidityUsd:liq,pairAddress:best.pairAddress,dexId:best.dexId,interpretation:"raw_observation_only"}
@@ -571,10 +578,22 @@ async function runScheduledIntelligence(env) {
     console.error("Scheduled discovery failed; continuing with stored candidates",String(error?.message||error));
   }
   const cutoff=new Date(Date.now()-5*60*1000).toISOString();
-  const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 5").bind(cutoff).all();
+  const pending=await env.DB.prepare("SELECT mint FROM coin_discovery_events WHERE last_report_at IS NULL OR last_report_at<? ORDER BY last_report_at ASC, first_seen_at ASC, mint ASC LIMIT 20").bind(cutoff).all();
+  const dueMints=(pending.results||[]).map(row=>String(row.mint)).filter(mint=>BASE58_MINT.test(mint));
+  let batchPairs=null,batchError=null;
+  if(dueMints.length) {
+    try {
+      // DexScreener documents up to 30 comma-separated token addresses per request.
+      // Keep this batch at 20 so optional RPC work remains bounded as the candidate set grows.
+      const payload=await upstreamJson("https://api.dexscreener.com/tokens/v1/solana/"+dueMints.join(","));
+      batchPairs=Array.isArray(payload)?payload:Array.isArray(payload?.pairs)?payload.pairs:[];
+    } catch(error) { batchError=String(error?.message||error); }
+  }
   for(const row of pending.results||[]) {
     try {
-      const data=await inspectCoinIntelligence(String(row.mint),env);
+      const mint=String(row.mint);
+      const selectedPairs=Array.isArray(batchPairs)?batchPairs.filter(pair=>String(pair?.chainId||"").toLowerCase()==="solana"&&(String(pair?.baseToken?.address||"")===mint||String(pair?.quoteToken?.address||"")===mint)):[];
+      const data=await inspectCoinIntelligence(mint,env,{preloadedPairs:selectedPairs,batchError});
       await persistScheduledReport(env,data.report,data.sourceStatus,data.observedAt,data.pairs);
     } catch(error) {
       console.error("Scheduled coin inspection failed",String(row.mint),String(error?.message||error));
