@@ -642,10 +642,12 @@ export default {
     if (url.pathname !== "/dashboard") return json({ error: "not_found" }, 404);
     try {
       const now = nowMs(), since = now - 15 * 60 * 1000;
-      const [walletRows, buySummary, gateSummary] = await Promise.all([
+      const [walletRows, buySummary, gateSummary, coinSummary, latestCoinRows] = await Promise.all([
         env.DB.prepare("SELECT status,COUNT(*) AS count FROM curated_smart_wallets GROUP BY status").all(),
         env.DB.prepare("SELECT COUNT(*) AS buys,COUNT(DISTINCT mint) AS mints FROM smart_wallet_buys WHERE occurred_at>=? AND occurred_at<=?").bind(since, now).first(),
-        env.DB.prepare("SELECT COUNT(*) AS count FROM token_gate_status WHERE passed=1 AND checked_at>=? AND checked_at<=?").bind(now - 5 * 60 * 1000, now).first()
+        env.DB.prepare("SELECT COUNT(*) AS count FROM token_gate_status WHERE passed=1 AND checked_at>=? AND checked_at<=?").bind(now - 5 * 60 * 1000, now).first(),
+        env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN last_report_at IS NOT NULL THEN 1 ELSE 0 END) AS reported, SUM(CASE WHEN last_verdict='HIGH_RISK' THEN 1 ELSE 0 END) AS high_risk, SUM(CASE WHEN last_verdict='INSUFFICIENT_EVIDENCE' THEN 1 ELSE 0 END) AS insufficient FROM coin_discovery_events").first(),
+        env.DB.prepare("SELECT c.mint,c.source,c.last_seen_at,c.last_report_at,c.last_verdict,c.last_evidence_json,m.liquidity_usd,m.volume_1h_usd FROM coin_discovery_events c LEFT JOIN coin_market_snapshots m ON m.id=(SELECT MAX(ms.id) FROM coin_market_snapshots ms WHERE ms.mint=c.mint) ORDER BY COALESCE(c.last_report_at,c.last_seen_at) DESC,c.mint ASC LIMIT 8").all()
       ]);
       const counts = { ACTIVE: 0, WATCH: 0, MUTED: 0 };
       for (const row of walletRows.results || []) counts[String(row.status)] = Number(row.count || 0);
@@ -657,6 +659,26 @@ export default {
         recentBuys15m: Number(buySummary?.buys || 0),
         distinctMints15m: Number(buySummary?.mints || 0),
         freshPassingGates: Number(gateSummary?.count || 0),
+        coinIntelligence: {
+          discoveredCandidates: Number(coinSummary?.discovered || 0),
+          reportedCandidates: Number(coinSummary?.reported || 0),
+          highRiskCandidates: Number(coinSummary?.high_risk || 0),
+          insufficientEvidenceCandidates: Number(coinSummary?.insufficient || 0),
+          latestCandidates: (latestCoinRows.results || []).map(row => {
+            let report = null;
+            try { report = row.last_evidence_json ? JSON.parse(row.last_evidence_json) : null; } catch {}
+            return {
+              mint: row.mint,
+              source: row.source,
+              lastSeenAt: row.last_seen_at,
+              lastReportAt: row.last_report_at,
+              verdict: row.last_verdict || "NOT_YET_REPORTED",
+              coverage: report?.coverage || null,
+              liquidityUsd: row.liquidity_usd == null ? null : Number(row.liquidity_usd),
+              volume1hUsd: row.volume_1h_usd == null ? null : Number(row.volume_1h_usd)
+            };
+          })
+        },
         source: "Cloudflare D1 / Helius webhook"
       };
       const mint = String(url.searchParams.get("mint") || "").trim();
