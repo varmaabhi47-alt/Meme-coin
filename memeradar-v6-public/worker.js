@@ -227,15 +227,16 @@ async function rpcCall(rpcUrl, method, params) {
     const waitMs = Math.max(0, RPC_MIN_INTERVAL_MS - (Date.now() - lastRpcStartedAt));
     if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
     lastRpcStartedAt = Date.now();
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const response = await fetch(rpcUrl, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: `mr-${method}`, method, params }),
         signal: AbortSignal.timeout(8000)
       });
-      if (response.status === 429 && attempt === 0) {
+      if (response.status === 429 && attempt < 2) {
         const retryAfter = Number(response.headers.get("Retry-After"));
-        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000;
+        const exponentialDelayMs = 500 * (2 ** attempt);
+        const delayMs = Math.max(exponentialDelayMs, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0);
         if (delayMs <= 2000) {
           await new Promise(resolve => setTimeout(resolve, Math.max(250, delayMs)));
           continue;
