@@ -249,6 +249,26 @@ test("Worker root returns safe health metadata for deployment checks", async () 
 });
 
 
+test("scheduled DexScreener circuit breaker skips provider requests during persisted cooldown", async t => {
+  const originalFetch=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=originalFetch;});
+  let fetchCalls=0;
+  globalThis.fetch=async()=>{fetchCalls++;throw new Error("provider request should be deferred");};
+  const DB={prepare(sql){
+    const result={
+      bind(){return result;},
+      first:async()=>sql.includes("coin_provider_state")?{cooldown_until:new Date(Date.now()+10*60*1000).toISOString()}:null,
+      all:async()=>({results:[]}),
+      run:async()=>({meta:{changes:0}})
+    };
+    return result;
+  }};
+  let scheduledWork;
+  await worker.scheduled({}, {DB}, {waitUntil(promise){scheduledWork=promise;}});
+  await scheduledWork;
+  assert.equal(fetchCalls,0);
+});
+
 test("scheduled intelligence rotates through the oldest due coin reports first", async t => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
