@@ -299,3 +299,53 @@ test("dashboard API exposes real D1 coin discovery and evidence coverage summari
   assert.equal(body.coinIntelligence.latestCandidates[0].coverage.unresolved, 15);
   assert.equal(body.coinIntelligence.latestCandidates[0].liquidityUsd, 12000);
 });
+
+test("coin intelligence consumes raw Helius webhook events and reconstructs conservative trade evidence", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const event = {
+    type: "SWAP", signature: "5".repeat(88), slot: 123, timestamp: Math.floor(Date.now()/1000),
+    tokenTransfers: [{ fromUserAccount: "Pool11111111111111111111111111111111", toUserAccount: "11111111111111111111111111111111", mint: MINT, tokenAmount: 25 }],
+    nativeTransfers: [{ fromUserAccount: "11111111111111111111111111111111", toUserAccount: "Pool11111111111111111111111111111111", amount: 500000000 }]
+  };
+  globalThis.fetch = async () => new Response(JSON.stringify({ pairs: [{
+    chainId: "solana", dexId: "pumpfun", pairAddress: "Pool11111111111111111111111111111111",
+    baseToken: { address: MINT }, liquidity: { usd: 1000 }, url: "https://dexscreener.com/solana/test"
+  }] }), { status: 200, headers: { "Content-Type": "application/json" } });
+  let storedTrade = null;
+  const DB = { prepare(sql) {
+    const result = {
+      first: async () => null,
+      all: async () => {
+        if (sql.includes("coin_raw_webhook_mints")) return { results: [{
+          signature: event.signature, slot: event.slot, block_time: event.timestamp,
+          observed_at: new Date().toISOString(), raw_json: JSON.stringify(event)
+        }] };
+        if (sql.includes("coin_trade_events")) return { results: storedTrade ? [storedTrade] : [] };
+        return { results: [] };
+      },
+      run: async () => {
+        if (sql.includes("INSERT OR IGNORE INTO coin_trade_events")) {
+          storedTrade = {
+            mint: MINT, signature: event.signature, wallet: "11111111111111111111111111111111",
+            side: "BUY", token_amount: 25, sol_amount: 0.5, slot: 123,
+            block_time: event.timestamp, observed_at: new Date().toISOString(),
+            source: "Helius Enhanced Webhook / conservative swap reconstruction"
+          };
+          return { meta: { changes: 1 } };
+        }
+        return { meta: { changes: 0 } };
+      }
+    };
+    return { ...result, bind() { return result; } };
+  }};
+  const response = await worker.fetch(req("/coin-intelligence?mint=" + MINT), { DB });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.sourceStatus.heliusWebhook, "OK");
+  assert.equal(body.tradeScan.webhookEvents, 1);
+  assert.equal(body.tradeScan.webhookStored, 1);
+  const pnl = body.report.evidence.find(row => row.check === "wallet-pnl");
+  assert.equal(pnl.details.walletsObserved, 1);
+  assert.equal(pnl.details.buyers, 1);
+});
