@@ -467,7 +467,7 @@ async function handleLaunchWebhook(request,env) {
   let accepted=0,ignored=0;
   for(const event of events) {
     const type=String(event?.type||"").toUpperCase();
-    if(!["TOKEN_MINT","CREATE_POOL","ADD_LIQUIDITY"].includes(type)){ignored++;continue;}
+    if(!["TOKEN_MINT","CREATE_POOL","ADD_LIQUIDITY","WITHDRAW_LIQUIDITY"].includes(type)){ignored++;continue;}
     const signature=String(event?.signature||"");
     if(!signature){ignored++;continue;}
     const observedAt=Number.isFinite(Number(event?.timestamp))
