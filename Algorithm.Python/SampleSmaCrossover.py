@@ -9,7 +9,6 @@ class SampleSmaCrossover(QCAlgorithm):
         self.set_start_date(2013, 10, 7)
         self.set_end_date(2013, 11, 15)
         self.set_cash(100000)
-        self.set_brokerage_model(BrokerageName.DEFAULT, AccountType.CASH)
 
         self._symbol = self.add_equity("SPY", Resolution.DAILY).symbol
         self._fast = self.sma(self._symbol, 5, Resolution.DAILY)
