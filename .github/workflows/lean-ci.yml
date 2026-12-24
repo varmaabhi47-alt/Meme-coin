@@ -1,0 +1,44 @@
+name: LEAN Build and Runtime Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build LEAN and run engine tests
+    runs-on: ubuntu-latest
+    container:
+      image: quantconnect/lean:foundation
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Verify build environment
+        run: |
+          dotnet --info
+          python --version
+
+      - name: Restore and build LEAN (Release)
+        run: dotnet build QuantConnect.Lean.sln --configuration Release --verbosity quiet --property:WarningLevel=1
+
+      - name: Run non-regression engine and unit tests
+        run: |
+          dotnet test ./Tests/bin/Release/QuantConnect.Tests.dll \
+            --blame-hang-timeout 300seconds \
+            --blame-crash \
+            --filter "TestCategory!=TravisExclude&TestCategory!=ResearchRegressionTests" \
+            -- TestRunParameters.Parameter\(name="log-handler", value="ConsoleErrorLogHandler"\)
