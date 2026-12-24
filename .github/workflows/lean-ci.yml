@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Build LEAN and run engine tests
+    name: Build LEAN, test engine, and run sample backtest
     runs-on: ubuntu-latest
     container:
       image: quantconnect/lean:foundation
@@ -37,3 +37,35 @@ jobs:
 
       - name: Run non-regression engine and unit tests
         run: dotnet test ./Tests/bin/Release/QuantConnect.Tests.dll --blame-hang-timeout 300seconds --blame-crash --filter "TestCategory!=TravisExclude&TestCategory!=ResearchRegressionTests"
+
+      - name: Run isolated Python SPY sample backtest (live mode disabled)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f Data/equity/usa/daily/spy.zip
+          test -f Data/equity/usa/map_files/spy.csv
+          test -f Data/equity/usa/factor_files/spy.csv
+          cp Launcher/config.json Launcher/bin/Release/config.json
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("Launcher/bin/Release/config.json")
+          s = p.read_text()
+          replacements = {
+              '"environment": "backtesting"': '"environment": "backtesting"',
+              '"algorithm-type-name": "BasicTemplateFrameworkAlgorithm"': '"algorithm-type-name": "SampleSmaCrossover"',
+              '"algorithm-language": "CSharp"': '"algorithm-language": "Python"',
+              '"algorithm-location": "QuantConnect.Algorithm.CSharp.dll"': '"algorithm-location": "../../../Algorithm.Python/SampleSmaCrossover.py"',
+              '"live-mode": false': '"live-mode": false',
+          }
+          for old, new in replacements.items():
+              if old not in s:
+                  raise SystemExit(f"Expected config setting not found: {old}")
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          PY
+          cd Launcher/bin/Release
+          timeout 15m dotnet QuantConnect.Lean.Launcher.dll 2>&1 | tee sample-backtest.log
+          grep -q "SAMPLE_BACKTEST_INITIALIZED" sample-backtest.log
+          grep -q "SAMPLE_SIGNAL:" sample-backtest.log
+          grep -q "SAMPLE_BACKTEST_FINISHED" sample-backtest.log
+          echo "Verified: Python algorithm initialized, processed SPY daily data, emitted a crossover signal, and completed in backtesting mode."
