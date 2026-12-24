@@ -82,7 +82,9 @@ namespace QuantConnect.Python
 
                 try
                 {
-                    var pyLock = Py.GIL();
+                    // PythonEngine.Shutdown() acquires the GIL internally.
+                    // Acquiring it here as well leaves an undisposed GILState whose
+                    // finalizer runs on the GC thread and throws during process exit.
                     Log.Trace($"PythonInitializer.Shutdown(): calling engine shutdown...");
                     PythonEngine.Shutdown();
                 }
