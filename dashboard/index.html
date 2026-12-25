@@ -34,7 +34,7 @@
 const $=id=>document.getElementById(id);let runs=[];let active=null;
 document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x===b));['overview','backtests','analytics','data'].forEach(t=>$(t).classList.toggle('hidden',t!==b.dataset.tab));}));
 function toast(s){const t=$('toast');t.textContent=s;t.style.display='block';setTimeout(()=>t.style.display='none',3200)}
-function num(v){if(v===undefined||v===null||v==='')return null;const n=Number(String(v).replace(/[,$%]/g,''));return Number.isFinite(n)?n:null}
+function num(v){if(v===undefined||v===null||v==='')return null;const raw=String(v).trim();const n=Number(raw.replace(/[,$%]/g,''));return Number.isFinite(n)?(raw.endsWith('%')?n/100:n):null}
 function pick(obj,keys){for(const k of keys){if(obj&&obj[k]!==undefined&&obj[k]!==null)return obj[k]}return null}
 function stat(stats,keys){for(const k of keys){const v=pick(stats,[k]);if(v!==null)return num(v)}return null}
 function money(v){return v===null?'—':(v<0?'−':'')+'$'+Math.abs(v).toLocaleString(undefined,{maximumFractionDigits:2})}
@@ -46,8 +46,9 @@ function parseResult(data,name){
  if(Array.isArray(equity))series=equity.map((p,i)=>({x:p.time||p.date||p.x||i,y:num(p.value??p.y??p.equity??p.close)})).filter(p=>p.y!==null);
  if(!series.length&&charts){for(const ch of Object.values(charts)){const s=ch&& (ch.Series||ch.series);if(!s)continue;for(const line of Object.values(s)){const arr=line&& (line.Values||line.values);if(Array.isArray(arr)){series=arr.map((p,i)=>({x:p.x??p.time??i,y:num(p.y??p.value)})).filter(p=>p.y!==null);if(series.length)break}}if(series.length)break}}
  const start=stat(stats,['Start Equity','Starting Capital','Starting Portfolio Value','startEquity']);const end=stat(stats,['End Equity','Ending Portfolio Value','endEquity']);
- const profit=stat(stats,['Net Profit','Total Net Profit','netProfit'])??(start!==null&&end!==null?end-start:null);
- const totalReturn=stat(stats,['Total Return','totalReturn'])??(start&&end?end/start-1:null);
+ const rawProfit=pick(stats,['Net Profit','Total Net Profit','netProfit']);const parsedProfit=num(rawProfit);
+ const profit=(typeof rawProfit==='string'&&rawProfit.trim().endsWith('%'))?(start!==null&&end!==null?end-start:null):(parsedProfit??(start!==null&&end!==null?end-start:null));
+ const totalReturn=stat(stats,['Total Return','Total Net Profit','Net Profit','totalReturn'])??(start&&end?end/start-1:null);
  return {name,period:pick(data,['period','Period','backtestPeriod'])||'Imported result',profit,totalReturn,cagr:stat(stats,['Compounding Annual Return','CAGR','cagr']),drawdown:stat(stats,['Drawdown','Max Drawdown','drawdown']),sharpe:stat(stats,['Sharpe Ratio','Sharpe','sharpe']),winrate:stat(stats,['Win Rate','winRate']),trades:stat(stats,['Total Trades','Number of Trades','totalTrades']),profitfactor:stat(stats,['Profit-Loss Ratio','Profit Factor','profitFactor']),expectancy:stat(stats,['Expectancy','expectancy']),series,source:'LEAN JSON'};
 }
 function parseCSV(text,name){const rows=text.trim().split(/\r?\n/).map(r=>r.split(',').map(x=>x.trim().replace(/^"|"$/g,'')));if(rows.length<2)throw Error('CSV needs a header and at least one data row.');const h=rows[0].map(x=>x.toLowerCase());const xi=h.findIndex(x=>/time|date|timestamp|x/.test(x));const yi=h.findIndex(x=>/equity|portfolio.?value|value|balance|close/.test(x));if(yi<0)throw Error('Could not find an equity/value column in this CSV.');const series=rows.slice(1).map((r,i)=>({x:r[xi>=0?xi:0]||i,y:num(r[yi])})).filter(p=>p.y!==null);if(!series.length)throw Error('No numeric equity values found.');const start=series[0].y,end=series[series.length-1].y;let peak=start,dd=0;series.forEach(p=>{peak=Math.max(peak,p.y);if(peak>0)dd=Math.max(dd,(peak-p.y)/peak)});return {name,period:(series[0].x+' → '+series[series.length-1].x),profit:end-start,totalReturn:start?end/start-1:null,cagr:null,drawdown:dd,sharpe:null,winrate:null,trades:null,profitfactor:null,expectancy:null,series,source:'Equity CSV'};}
