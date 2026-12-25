@@ -5,6 +5,11 @@ on:
     paths:
       - "dashboard/**"
       - ".github/workflows/deploy-dashboard.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "dashboard/**"
+      - ".github/workflows/deploy-dashboard.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +29,15 @@ jobs:
           test -s dashboard/index.html
           grep -q "LEAN" dashboard/index.html
           grep -q "fileInput" dashboard/index.html
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("dashboard/index.html").read_text()
+          scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+          assert scripts, "No inline dashboard script found"
+          Path("/tmp/dashboard.js").write_text("\\n".join(scripts))
+          PY
+          node --check /tmp/dashboard.js
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site artifact
@@ -31,6 +45,7 @@ jobs:
         with:
           path: dashboard
   deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
